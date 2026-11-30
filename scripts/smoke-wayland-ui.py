@@ -184,7 +184,7 @@ def has_timeout_message():
 def portal_close_calls():
     trace = (WORK / "portal-close.log").read_text(encoding="utf-8")
     request = re.search(
-        r"path=/org/freedesktop/portal/desktop/request/([^/]+)/([^;]+)_start; "
+        r"path=/org/freedesktop/portal/desktop/request/([^/]+)/(shotbeam_[0-9a-f]{16})_(?:select|start); "
         r"interface=org\.freedesktop\.portal\.Request; member=Close\b",
         trace,
     )
