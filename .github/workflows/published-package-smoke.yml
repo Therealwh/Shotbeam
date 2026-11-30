@@ -31,7 +31,7 @@ jobs:
           - package: appimage
             runner: ubuntu-24.04
           - package: dmg
-            runner: macos-15
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
