@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## [0.1.0-preview.1](https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1)
 
-- Desktop CI covers Linux X11 capture and Wayland monitor and window capture, including cancellation and retry.
+- First GitHub prerelease with Windows x64 NSIS, Apple Silicon DMG, Linux x64 DEB and AppImage, and SHA-256 checksums.
+- Desktop CI covers Linux X11 capture and the Wayland ScreenCast interface, including monitor selection, cancellation, and window capture after retry.
+- [English release notes](docs/releases/v0.1.0-preview.1.en.md) · [Заметки на русском](docs/releases/v0.1.0-preview.1.ru.md)
 
 ## 0.1.0 Windows preview
 

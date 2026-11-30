@@ -1,8 +1,8 @@
 <p align="center"><img src="assets/logo.png" width="84" height="84" alt="Логотип Shotbeam"></p>
 <h1 align="center">Shotbeam</h1>
 <p align="center"><strong>Снимайте, редактируйте и делитесь снимками.</strong></p>
-<p align="center"><a href="README.md">English</a> · <a href="https://shotbeam.online/ru/">Официальный сайт</a> · <a href="https://shotbeam.online/ru/download/">Превью для Windows</a></p>
-<p align="center"><a href="https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml"><img src="https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml/badge.svg?branch=main" alt="Проверки Desktop CI"></a> <a href="docs/PLATFORMS.md"><img src="https://img.shields.io/badge/Windows-x64_preview-2563eb" alt="Превью Windows x64"></a> <a href="https://v2.tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-0891b2" alt="Tauri 2"></a> <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-desktop_core-92400e" alt="Ядро на Rust"></a></p>
+<p align="center"><a href="README.md">English</a> · <a href="https://shotbeam.online/ru/">Официальный сайт</a> · <a href="https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1">Скачать превью</a></p>
+<p align="center"><a href="https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml"><img src="https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml/badge.svg?branch=main" alt="Проверки Desktop CI"></a> <a href="docs/PLATFORMS.md"><img src="https://img.shields.io/badge/Windows-x64_preview-2563eb" alt="Превью Windows x64"></a> <a href="https://v2.tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-0891b2" alt="Tauri 2"></a> <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-desktop_core-92400e" alt="Ядро на Rust"></a> <a href="https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1"><img src="https://img.shields.io/github/v/release/Therealwh/Shotbeam?include_prereleases&amp;label=Preview" alt="0.1.0-preview.1"></a> <a href="https://github.com/Therealwh/Shotbeam/releases"><img src="https://img.shields.io/github/downloads/Therealwh/Shotbeam/total" alt="GitHub downloads"></a></p>
 
 Shotbeam помогает снимать, размечать и хранить скриншоты для работы и игр. Оригиналы остаются в локальной библиотеке. Чтобы отправить снимок ссылкой, выберите его и запустите публикацию.
 
@@ -37,7 +37,7 @@ Shotbeam помогает снимать, размечать и хранить �
 
 ## Быстрый старт
 
-1. Установите [превью для Windows x64](https://shotbeam.online/ru/download/).
+1. Установите [превью для Windows x64](https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1).
 2. Нажмите `Ctrl+Shift+S`, чтобы снять дисплей, или `Ctrl+Shift+W` для активного окна. Для фрагмента экрана выберите «Выделить область».
 3. Откройте снимок в редакторе, добавьте пометки, затем скопируйте или экспортируйте результат.
 
@@ -58,6 +58,6 @@ Shotbeam помогает снимать, размечать и хранить �
 
 ## Выпуски и поддержка
 
-Неподписанное превью Windows доступно на сайте. Пакеты GitHub и их контрольные суммы будут в разделе [Releases](https://github.com/Therealwh/Shotbeam/releases). См. [историю изменений](CHANGELOG.md).
+Первое превью на GitHub включает NSIS для Windows x64, DMG для Apple Silicon, DEB и AppImage для Linux x64 и файл `SHA256SUMS.txt`. Установщики без цифровых подписей. Пакеты macOS и Linux экспериментальные. [Заметки и загрузки](https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1) · [История изменений](CHANGELOG.md)
 
 Для вопросов и отчётов о совместимости есть [страница поддержки](SUPPORT.md). Для разработки см. [правила участия](CONTRIBUTING.md).

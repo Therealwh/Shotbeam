@@ -7,4 +7,4 @@
 | Linux Wayland | Requires a compatible compositor and portal backend. The main capture action uses Screenshot Portal. The ScreenCast action uses PipeWire. An automated Sway test covers monitor and window capture, cancellation, and retry. |
 | macOS | The app builds and platform tests pass on macOS 15 in CI. The adapter uses ScreenCaptureKit. The interactive Screen Recording permission and capture flow is pending verification. |
 
-The site offers the [Windows x64 preview](https://shotbeam.online/download/). The [Desktop README](../apps/desktop/README.md) lists build dependencies. The [Desktop workflow](https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml) shows the latest checks.
+The [GitHub preview release](https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1) includes Windows x64 NSIS and experimental Apple Silicon and Linux x64 packages. The [Desktop README](../apps/desktop/README.md) lists build dependencies. The [Desktop workflow](https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml) shows the latest checks.
