@@ -14,6 +14,12 @@ Shotbeam помогает снимать, размечать и хранить �
 
 Редактор сохраняет пометки в проекте отдельно от исходного PNG.
 
+| Библиотека | Настройки |
+| --- | --- |
+| ![Библиотека Shotbeam с двумя тестовыми снимками](assets/screenshots/library.png) | ![Настройки Shotbeam](assets/screenshots/settings.png) |
+
+[Окно выбора источника Wayland](assets/screenshots/wayland-source-picker.png) в [тестовой сессии Sway](https://github.com/Therealwh/Shotbeam/actions/runs/46479648873).
+
 ## Возможности
 
 | Сценарий | Что можно сделать |

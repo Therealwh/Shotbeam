@@ -14,6 +14,12 @@ Shotbeam is a local-first screenshot app for work and games. Capture what's on s
 
 The editor keeps annotations in an editable project alongside the original PNG.
 
+| Library | Settings |
+| --- | --- |
+| ![Shotbeam library with two test captures](assets/screenshots/library.png) | ![Shotbeam settings](assets/screenshots/settings.png) |
+
+[See the Wayland source picker](assets/screenshots/wayland-source-picker.png) from the [Sway integration test](https://github.com/Therealwh/Shotbeam/actions/runs/46479648873).
+
 ## Features
 
 | Workflow | What you can do |
