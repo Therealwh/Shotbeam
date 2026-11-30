@@ -1,19 +1,63 @@
-# Shotbeam
+<p align="center"><img src="assets/logo.png" width="84" height="84" alt="Shotbeam logo"></p>
+<h1 align="center">Shotbeam</h1>
+<p align="center"><strong>Capture. Edit. Share.</strong></p>
+<p align="center"><a href="README.ru.md">Русский</a> · <a href="https://shotbeam.online/">Official website</a> · <a href="https://shotbeam.online/download/">Windows preview</a></p>
+<p align="center"><a href="https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml"><img src="https://github.com/Therealwh/Shotbeam/actions/workflows/desktop.yml/badge.svg?branch=main" alt="Desktop CI"></a> <a href="docs/PLATFORMS.md"><img src="https://img.shields.io/badge/Windows-x64_preview-2563eb" alt="Windows x64 preview"></a> <a href="https://v2.tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-0891b2" alt="Tauri 2"></a> <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-desktop_core-92400e" alt="Rust desktop core"></a></p>
 
-**Capture. Edit. Share.**
+Shotbeam is a local-first screenshot app for work and games. Capture what's on screen, mark up the details, and find the original later in your library. Create a share link when you choose.
 
-[Русский](README.ru.md) · [Official website](https://shotbeam.online/) · [Windows preview](https://shotbeam.online/download/) · [Build and test](apps/desktop/README.md)
+[Preview](#preview) · [Features](#features) · [Platforms](#platforms) · [Quick start](#quick-start) · [Privacy](#privacy) · [Documentation](#documentation) · [Releases and support](#releases-and-support)
 
-Shotbeam is a desktop screenshot tool with a local library, a non-destructive editor, and optional sharing through a compatible server.
+## Preview
 
-- Capture a display, window, or region on Windows. Repeat a region or use a configurable global shortcut.
-- Annotate screenshots, keep editable projects, and export PNG, JPEG, or WebP.
-- Find captures by name or tag, organize them in collections, and compare two images side by side.
-- On Windows, try Game Mode, opt-in Frame Rewind, and local OCR with redaction suggestions.
-- Publish selected images with optional passwords and expiry, then revoke access when needed.
+![Shotbeam editor with an arrow, a circle, and a numbered annotation on a contour drawing](assets/screenshots/editor.png)
 
-The unsigned Windows x64 preview has been tested on Windows 10. macOS and Linux capture adapters are in development. The Desktop workflow builds and tests Windows, macOS, and Linux. Interactive Wayland capture requires a compatible desktop session.
+The editor keeps annotations in an editable project alongside the original PNG.
 
-To get started on Windows, install the preview, open Shotbeam, and press `Ctrl+Shift+S` to capture the display. Use `Ctrl+Shift+W` for the foreground window or choose **Select region** for a smaller area.
+## Features
 
-See [Contributing](CONTRIBUTING.md) for development checks and [Security](SECURITY.md) for private reporting.
+| Workflow | What you can do |
+| --- | --- |
+| Capture | On Windows, capture a display, a window, or a selected region. Repeat a region and customize shortcuts. |
+| Edit | Add arrows, shapes, text, highlights, blur, and pixelation. Crop, undo changes, and export PNG, JPEG, or WebP. |
+| Organize | Find recent captures in Quick Shelf or search the library by name and tags. Use favorites and collections. |
+| Play | Use a configurable game shortcut, browse captures by game session, and compare images side by side. Turn on Frame Rewind explicitly to save a recent frame or clip. |
+| Review sensitive text | On Windows, run local OCR and review suggested redactions before exporting a separate image. |
+| Share | Upload selected captures to a compatible server. Add a password or expiration date and revoke links from the library. |
+
+## Platforms
+
+| Platform | Status |
+| --- | --- |
+| Windows x64 | Downloadable preview tested on Windows 10 with WebView2. |
+| Linux x64 | Ubuntu build and automated X11 and Wayland capture checks run in CI. Desktop acceptance is in progress. |
+| macOS | The app builds and platform tests pass on macOS 15 in CI. Interactive Screen Recording checks are pending. |
+
+See system requirements and capture limits in the [platform guide](docs/PLATFORMS.md).
+
+## Quick start
+
+1. Install the [Windows x64 preview](https://shotbeam.online/download/).
+2. Press `Ctrl+Shift+S` to capture a display or `Ctrl+Shift+W` for the foreground window. Choose **Select region** to capture part of the display.
+3. Open the capture in the editor. Add annotations, then copy or export the result.
+
+Open **Settings → Hotkeys** to view and change your shortcuts. See the [shortcut reference](docs/KEYBOARD_SHORTCUTS.md).
+
+## Privacy
+
+Captures and editable projects live on your device. Sharing requires an upload action. OCR runs locally. OCR indexing, redaction approval, and Frame Rewind each have their own controls. See the [feature guide](docs/FEATURES.md) and [security policy](SECURITY.md).
+
+## Documentation
+
+- [Installation](docs/INSTALLATION.md)
+- [Features](docs/FEATURES.md)
+- [Keyboard shortcuts](docs/KEYBOARD_SHORTCUTS.md)
+- [Platform status](docs/PLATFORMS.md)
+- [FAQ](docs/FAQ.md)
+- [Build from source](apps/desktop/README.md)
+
+## Releases and support
+
+The project website hosts the unsigned Windows preview. Published GitHub packages and their checksums will appear in [Releases](https://github.com/Therealwh/Shotbeam/releases). See the [changelog](CHANGELOG.md) for the preview history.
+
+For help or a compatibility report, see [Support](SUPPORT.md). For development, see [Contributing](CONTRIBUTING.md).
