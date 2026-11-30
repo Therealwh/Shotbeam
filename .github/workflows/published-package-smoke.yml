@@ -1,0 +1,71 @@
+name: Published package smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Shotbeam preview tag
+        default: v0.1.0-preview.1
+        required: true
+        type: string
+  push:
+    branches: [test/published-packages]
+    paths:
+      - '.github/workflows/published-package-smoke.yml'
+      - 'scripts/download-published-package.py'
+      - 'scripts/smoke-published-*'
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: nsis
+            runner: windows-2025
+          - package: deb
+            runner: ubuntu-24.04
+          - package: appimage
+            runner: ubuntu-24.04
+          - package: dmg
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: '3.12'
+      - name: Download and verify the published package
+        id: package
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.1' }}
+          PACKAGE_KIND: ${{ matrix.package }}
+        run: python -I scripts/download-published-package.py "$PACKAGE_KIND" "$RELEASE_TAG"
+      - name: Install Linux smoke dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool dbus x11-utils \
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 libayatana-appindicator3-1 libpipewire-0.3-0t64
+      - name: Exercise the published installer on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERIFIED_PACKAGE: ${{ steps.package.outputs.package }}
+          RELEASE_VERSION: ${{ steps.package.outputs.version }}
+        run: python -I scripts/smoke-published-windows.py "$env:VERIFIED_PACKAGE" "$env:RELEASE_VERSION"
+      - name: Exercise the published package on Linux or macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          VERIFIED_PACKAGE: ${{ steps.package.outputs.package }}
+          RELEASE_VERSION: ${{ steps.package.outputs.version }}
+          PACKAGE_KIND: ${{ matrix.package }}
+        run: bash scripts/smoke-published-unix.sh "$PACKAGE_KIND" "$VERIFIED_PACKAGE" "$RELEASE_VERSION"
