@@ -1,0 +1,228 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+    branches: [work/release-workflow]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release.py'
+      - 'apps/desktop/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.event_name != 'push' || github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      commit: ${{ steps.metadata.outputs.commit }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: metadata
+        name: Validate source, version, and release notes
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          source_sha=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ "$GITHUB_REF_PROTECTED" != true || ${GITHUB_REPOSITORY,,} != therealwh/shotbeam ]]; then
+              printf '%s\n' 'Release tags must be protected in the official Shotbeam repository.' >&2
+              exit 1
+            fi
+            [[ $(git rev-parse "$GITHUB_SHA^{commit}") == "$source_sha" ]]
+            [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$source_sha" ]]
+            if ! git merge-base --is-ancestor "$source_sha" "refs/remotes/origin/$DEFAULT_BRANCH"; then
+              printf '%s\n' 'The tag must point to a commit on the default branch.' >&2
+              exit 1
+            fi
+            version=$(python3 -I scripts/release.py preflight --tag "$GITHUB_REF_NAME")
+          elif [[ "$GITHUB_REF_TYPE" == branch && ( "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF_NAME" == work/release-workflow ) ]]; then
+            [[ "$GITHUB_SHA" == "$source_sha" ]]
+            version=$(python3 -I scripts/release.py preflight)
+          else
+            printf '%s\n' 'Preview runs require an eligible branch ref.' >&2
+            exit 1
+          fi
+          printf 'version=%s\ncommit=%s\n' "$version" "$source_sha" >> "$GITHUB_OUTPUT"
+      - name: Require successful Desktop CI on the exact release commit
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ steps.metadata.outputs.commit }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          checks=$(gh api --method GET "repos/$GH_REPO/actions/workflows/desktop.yml/runs" \
+            -f branch="$DEFAULT_BRANCH" -f head_sha="$SOURCE_SHA" -f status=success \
+            --jq '[.workflow_runs[] | select(.conclusion == "success" and (.event == "push" or .event == "workflow_dispatch"))] | length')
+          if [[ ! "$checks" =~ ^[1-9][0-9]*$ ]]; then
+            printf '%s\n' 'Wait for Desktop CI on this default-branch commit, then rerun all jobs.' >&2
+            exit 1
+          fi
+
+  bundle:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            bundles: dmg
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.preflight.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Linux bundling dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libdbus-1-dev \
+            pkg-config libpipewire-0.3-dev libspa-0.2-dev libclang-dev libayatana-appindicator3-dev \
+            libfuse2t64 patchelf
+      - name: Prepare Rust target
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          rustup update stable --no-self-update
+          rustup target add --toolchain stable "$RUST_TARGET"
+      - name: Build unsigned preview packages
+        working-directory: apps/desktop
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          RUST_TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          SHOTBEAM_UPDATE_PUBLIC_KEY: ''
+          SHOTBEAM_UPDATE_ENDPOINT: ''
+        run: |
+          printf '%s\n' '{"bundle":{"createUpdaterArtifacts":false}}' > preview-config.json
+          npm ci
+          npm run tauri -- build --ci --no-sign --config preview-config.json \
+            --target "$RUST_TARGET" --bundles "$BUNDLES" -- --locked
+      - name: Verify and stage platform packages
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          python -I scripts/release.py stage "$VERSION" "$PLATFORM" \
+            "apps/desktop/src-tauri/target/$RUST_TARGET/release/bundle" preview
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: preview/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: [preflight, bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.preflight.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: preview-*-${{ github.run_attempt }}
+          path: bundles/
+          digest-mismatch: error
+      - name: Verify all packages and prepare release assets
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            args+=(--tag "$GITHUB_REF_NAME")
+          fi
+          python3 -I scripts/release.py assemble "$VERSION" "$GITHUB_RUN_ATTEMPT" bundles release "${args[@]}"
+          (cd release && sha256sum --check --strict SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: verified-preview-${{ github.run_attempt }}
+          path: release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected && github.repository == 'Therealwh/Shotbeam'
+    needs: [preflight, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
+          path: release/
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check staged assets and create a draft prerelease
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GH_PROMPT_DISABLED: '1'
+          SOURCE_SHA: ${{ needs.preflight.outputs.commit }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" == "v$VERSION" && "$VERSION" == *-* ]]
+          [[ $(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha) == "$SOURCE_SHA" ]]
+          sha256sum --check --strict SHA256SUMS.txt
+          existing_tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$existing_tags"; then
+            printf '%s\n' 'A release or draft already exists for this tag. Review it in GitHub.' >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GH_REPO" --verify-tag --target "$SOURCE_SHA" \
+            --draft --prerelease --latest=false --title "Shotbeam $GITHUB_REF_NAME Preview" --notes-file release-notes.md \
+            -- "Shotbeam-Setup-$VERSION-x64.exe" "Shotbeam-$VERSION-arm64.dmg" \
+            "Shotbeam-$VERSION-x86_64.AppImage" "Shotbeam-$VERSION-amd64.deb" SHA256SUMS.txt
