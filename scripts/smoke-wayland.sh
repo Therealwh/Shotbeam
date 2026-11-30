@@ -162,12 +162,18 @@ portal_name() {
 wait_for 'wlroots portal backend' portal_name org.freedesktop.impl.portal.desktop.wlr
 "$portal_dir/xdg-desktop-portal" > "$work/portal.log" 2>&1 &
 pids+=("$!")
+wait_for 'desktop portal bus name' portal_name org.freedesktop.portal.Desktop
 portal_ready() {
-    gdbus call --session --timeout 1 --dest org.freedesktop.portal.Desktop \
+    local reply
+    reply=$(gdbus call --session --timeout 1 --dest org.freedesktop.portal.Desktop \
         --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get \
-        org.freedesktop.portal.ScreenCast AvailableSourceTypes 2>/dev/null | grep -qx '(<uint32 1>,)'
+        org.freedesktop.portal.ScreenCast AvailableSourceTypes 2> "$work/portal-probe.log") || return 1
+    printf '%s\n' "$reply" > "$work/portal-probe.log"
+    # Monitor is bit 0. A compositor can also advertise window capture.
+    local mask='^\(<uint32 ([0-9]{1,10})>,\)$'
+    [[ $reply =~ $mask ]] && (( (10#${BASH_REMATCH[1]} & 1) != 0 ))
 }
-wait_for 'ScreenCast portal' portal_ready
+wait_for 'ScreenCast monitor source' portal_ready
 
 timeout 180 cargo test --locked --manifest-path "$root/apps/desktop/src-tauri/platform-core/Cargo.toml" \
     --test wayland_screencast -- --ignored --nocapture
