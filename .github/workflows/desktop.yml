@@ -99,6 +99,6 @@ jobs:
           meson install -C "$work/protocols-build"
           PKG_CONFIG_PATH="$work/prefix/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
             meson setup "$work/xdpw-build" "$work/xdg-desktop-portal-wlr-0.8.5" \
-            -Dsystemd=disabled -Dman-pages=disabled
+            -Dsystemd=disabled -Dman-pages=disabled '-Dc_args=-include unistd.h'
           meson compile -C "$work/xdpw-build"
           SHOTBEAM_PORTAL_WLR="$work/xdpw-build/xdg-desktop-portal-wlr" bash ../../scripts/smoke-wayland.sh
