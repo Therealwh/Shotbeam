@@ -287,18 +287,30 @@ def drive(pid, case, pointer):
 
     def screencast_timeout():
         print("ScreenCast via Shotbeam: wait for the app deadline", flush=True)
+        start = time.monotonic()
         start_screencast()
-        wait_for(
-            "Shotbeam timeout status",
-            lambda: any(
-                node.get_name() == TIMEOUT_MESSAGE or ui_text(node) == TIMEOUT_MESSAGE
-                for node in accessible_nodes("Shotbeam")
-            ),
-            seconds=75,
-        )
+        wait_for("ScreenCast button re-enabled after timeout", capture_button, seconds=75)
+        elapsed = time.monotonic() - start
+        if not 58 <= elapsed <= 78:
+            raise RuntimeError(f"ScreenCast returned after {elapsed:.1f}s, expected the 60s deadline")
         if chooser_gone():
             raise RuntimeError("The chooser closed before Shotbeam's timeout was observed")
-        wait_for("ScreenCast button re-enabled after timeout", capture_button)
+
+        def status_texts():
+            return [
+                (node.get_name() or "", ui_text(node) or "")
+                for node in accessible_nodes("Shotbeam")
+            ]
+
+        try:
+            wait_for(
+                "Shotbeam timeout status",
+                lambda: any(TIMEOUT_MESSAGE in value for pair in status_texts() for value in pair),
+                seconds=3,
+            )
+        except RuntimeError:
+            print(f"Shotbeam returned after {elapsed:.1f}s. Accessible status text: {status_texts()!r}", flush=True)
+            raise
         check_choices()
         check_result(None)
         # xdpw waits synchronously for its chooser. Release it without selecting
