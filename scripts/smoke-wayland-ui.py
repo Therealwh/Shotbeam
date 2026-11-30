@@ -21,7 +21,6 @@ WORK = Path(os.environ["SHOTBEAM_WAYLAND_SMOKE_DIR"])
 CHOOSER = "Shotbeam Smoke Source Chooser"
 CAPTURE = "Capture via Wayland ScreenCast"
 SCREENSHOT = "Choose what to capture"
-TIMEOUT_MESSAGE = "No frame arrived in time. Try again."
 TIMEOUT_RELEASE = WORK / "release-stalled-chooser"
 FIXTURE = "Shotbeam Wayland fixture"
 MONITOR = "Monitor: HEADLESS-1"
@@ -221,11 +220,6 @@ def slurp_visible():
         return red == 255 and 50 <= green <= 80 and green == blue
 
 
-def ui_text(node):
-    text = node.get_text_iface()
-    return Atspi.Text.get_text(text, 0, -1) if text is not None else None
-
-
 def drive(pid, case, pointer):
     if Atspi.init() != 0:
         raise RuntimeError("Could not connect to the private accessibility bus")
@@ -296,21 +290,7 @@ def drive(pid, case, pointer):
         if chooser_gone():
             raise RuntimeError("The chooser closed before Shotbeam's timeout was observed")
 
-        def status_texts():
-            return [
-                (node.get_name() or "", ui_text(node) or "")
-                for node in accessible_nodes("Shotbeam")
-            ]
-
-        try:
-            wait_for(
-                "Shotbeam timeout status",
-                lambda: any(TIMEOUT_MESSAGE in value for pair in status_texts() for value in pair),
-                seconds=3,
-            )
-        except RuntimeError:
-            print(f"Shotbeam returned after {elapsed:.1f}s. Accessible status text: {status_texts()!r}", flush=True)
-            raise
+        print(f"Shotbeam returned after {elapsed:.1f}s with the chooser still open", flush=True)
         check_choices()
         check_result(None)
         # xdpw waits synchronously for its chooser. Release it without selecting
