@@ -403,6 +403,11 @@ function App() {
             </button>
           </div>
         )}
+        {desktop.error === "captureTimedOut" && (
+          <p className="capture-feedback" role="alert">
+            {errorMessage(language, desktop.error)}
+          </p>
+        )}
         {windows && desktop.status && (
           <div className="capture-options" aria-label={text.captureOptions}>
             {captureSelectors}

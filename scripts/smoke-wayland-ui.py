@@ -320,14 +320,6 @@ def drive(pid, case, pointer):
         print(f"Shotbeam returned after {elapsed:.1f}s with the chooser still open", flush=True)
         wait_for("matching Request.Close and Session.Close calls", portal_close_calls)
         print("Shotbeam sent Request.Close and Session.Close for the same ScreenCast attempt", flush=True)
-        settings = wait_for("Settings button", lambda: accessible_button("Shotbeam", lambda name: name == "Settings"))
-        activate(settings)
-        wait_for("timeout message in Settings", has_timeout_message)
-        close_settings = wait_for(
-            "Close settings button", lambda: accessible_button("Shotbeam", lambda name: name == "Close settings")
-        )
-        activate(close_settings)
-        print("Settings displayed the capture timeout message", flush=True)
         check_choices()
         check_result(None)
         # xdpw waits synchronously for its chooser. Release it without selecting
@@ -341,6 +333,8 @@ def drive(pid, case, pointer):
             and (WORK / "gtk-choices.log").read_text(encoding="utf-8").splitlines() == [release],
         )
         chosen_labels.append(release)
+        wait_for("timeout message next to the capture controls", has_timeout_message)
+        print("Shotbeam displayed the capture timeout message", flush=True)
 
     def screenshot_capture():
         def screenshot_button():
