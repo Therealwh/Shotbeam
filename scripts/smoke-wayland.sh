@@ -3,19 +3,20 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+[[ $(uname -s) == Linux && $EUID -ne 0 ]] || {
+    printf '%s\n' 'Run this test as a regular user on Linux.' >&2
+    exit 2
+}
 case ${1:-} in
-    '')
-        [[ $(uname -s) == Linux && $EUID -ne 0 ]] || {
-            printf '%s\n' 'Run this test as a regular user on Linux.' >&2
-            exit 2
-        }
-        exec dbus-run-session -- bash "$0" --private-session
-        ;;
-    --private-session)
-        [[ $(uname -s) == Linux && $EUID -ne 0 ]] || exit 2
-        : "${DBUS_SESSION_BUS_ADDRESS:?run without arguments to create a private test bus}"
-        ;;
+    ''|--ui) exec dbus-run-session -- bash "$0" --private-session "$@" ;;
+    --private-session) shift; : "${DBUS_SESSION_BUS_ADDRESS:?run through dbus-run-session}" ;;
     *) exit 2 ;;
+esac
+ui=0
+case $# in
+    0) ;;
+    2) [[ $1 == --ui && $2 == /* && -x $2 ]] || exit 2; ui=1; app=$2 ;;
+    *) printf 'Usage: %s [--ui /absolute/path/to/shotbeam]\n' "$0" >&2; exit 2 ;;
 esac
 
 work=$(mktemp -d /tmp/shotbeam-wayland.XXXXXXXX)
@@ -49,6 +50,10 @@ export WLR_LIBINPUT_NO_DEVICES=1 SHOTBEAM_WAYLAND_SMOKE_DIR="$work"
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR
 mkdir -m 700 -- "$XDG_RUNTIME_DIR"
 mkdir -p -- "$XDG_CONFIG_HOME/xdg-desktop-portal"
+if ((ui)); then
+    export WLR_HEADLESS_OUTPUTS=2 GDK_BACKEND=wayland NO_AT_BRIDGE=0
+    export LC_ALL=C.UTF-8 GSETTINGS_BACKEND=memory
+fi
 
 python3 - "$work/pattern.png" <<'PY'
 import struct
@@ -79,6 +84,17 @@ PY
 printf '%s\n' 'xwayland disable' 'output * mode 640x480 scale 1 transform normal' \
     'for_window [title="^Shotbeam Wayland fixture$"] floating enable, border none, move position center' \
     "output * bg $work/pattern.png stretch" > "$work/sway.conf"
+if ((ui)); then
+    # Only the synthetic scene occupies HEADLESS-1. The app and chooser use HEADLESS-2.
+    printf '%s\n' 'output HEADLESS-1 position 0 0' \
+        'output HEADLESS-2 mode 1280x900 position 640 0' \
+        'workspace 1 output HEADLESS-1' 'workspace 2 output HEADLESS-2' \
+        'assign [title="^Shotbeam Wayland fixture$"] workspace 1' \
+        'assign [title="^Shotbeam$"] workspace 2' \
+        'assign [title="^Shotbeam Quick Shelf$"] workspace 2' \
+        'assign [title="^Shotbeam Smoke Source Chooser$"] workspace 2' \
+        'for_window [title="^Shotbeam Smoke Source Chooser$"] floating enable, move position center' >> "$work/sway.conf"
+fi
 cat > "$XDG_CONFIG_HOME/xdg-desktop-portal/sway-portals.conf" <<'CONF'
 [preferred]
 default=none
@@ -110,6 +126,13 @@ CHOOSER
 chmod 700 "$work/choose-output"
 printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=%s\nmax_fps=5\n' \
     "$work/choose-output" > "$work/wlr.conf"
+if ((ui)); then
+    # xdg-desktop-portal-wlr runs chooser_cmd through sh. Use the private,
+    # whitespace-free work directory and keep the dmenu stdin/stdout protocol.
+    cp -- "$root/scripts/smoke-wayland-ui.py" "$work/ui.py"
+    printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=exec /usr/bin/python3 -I %s chooser\nmax_fps=5\n' \
+        "$work/ui.py" > "$work/wlr.conf"
+fi
 
 wait_for() {
     local label=$1 attempt
@@ -137,7 +160,9 @@ sway_ready() {
 }
 wait_for Sway sway_ready
 pattern_ready() {
-    timeout 2 grim "$work/ready.png" >/dev/null 2>&1 && python3 - "$work/ready.png" <<'PY'
+    local output=()
+    if ((ui)); then output=(-o HEADLESS-1); fi
+    timeout 2 grim "${output[@]}" "$work/ready.png" >/dev/null 2>&1 && python3 - "$work/ready.png" <<'PY'
 import sys
 from PIL import Image
 
@@ -220,6 +245,17 @@ wait_for PipeWire pipewire_ready
 wireplumber > "$work/wireplumber.log" 2>&1 &
 pids+=("$!")
 
+if ((ui)); then
+    # GTK and WebKit need to use the same private accessibility bus.
+    a11y_reply=$(gdbus call --session --timeout 5 --dest org.a11y.Bus \
+        --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress)
+    a11y_address=${a11y_reply#*\'}
+    export AT_SPI_BUS_ADDRESS=${a11y_address%%\'*}
+    [[ $AT_SPI_BUS_ADDRESS == unix:* ]]
+    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
+fi
+
 portal_dir=${SHOTBEAM_PORTAL_LIBEXEC:-/usr/libexec}
 portal_wlr=${SHOTBEAM_PORTAL_WLR:-$portal_dir/xdg-desktop-portal-wlr}
 dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
@@ -259,5 +295,14 @@ wait_for 'ScreenCast monitor and window sources' portal_ready
 ) > "$work/repaint.log" 2>&1 &
 pids+=("$!")
 
-timeout 180 cargo test --locked --manifest-path "$root/apps/desktop/src-tauri/platform-core/Cargo.toml" \
-    --test wayland_screencast -- --ignored --nocapture
+if ((ui)); then
+    # GitHub's job container can block WebKit's nested bubblewrap namespaces.
+    # Only the disposable, unprivileged app with its bundled frontend needs this.
+    WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+        LIBGL_ALWAYS_SOFTWARE=1 "$app" > "$work/shotbeam.log" 2>&1 &
+    pids+=("$!")
+    timeout -k 5 120 /usr/bin/python3 -I "$work/ui.py" drive "${pids[-1]}"
+else
+    timeout 180 cargo test --locked --manifest-path "$root/apps/desktop/src-tauri/platform-core/Cargo.toml" \
+        --test wayland_screencast -- --ignored --nocapture
+fi
