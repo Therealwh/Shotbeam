@@ -54,6 +54,7 @@ python3 - "$work/pattern.png" <<'PY'
 import struct
 import sys
 import zlib
+from pathlib import Path
 
 
 def chunk(kind, data):
@@ -63,11 +64,16 @@ def chunk(kind, data):
 red, green, blue, white = bytes((255, 0, 0)), bytes((0, 255, 0)), bytes((0, 0, 255)), bytes((255, 255, 255))
 top = b'\0' + red * 320 + green * 320
 bottom = b'\0' + blue * 320 + white * 320
-with open(sys.argv[1], 'wb') as output:
-    output.write(b'\x89PNG\r\n\x1a\n')
-    output.write(chunk(b'IHDR', struct.pack('!2I5B', 640, 480, 8, 2, 0, 0, 0)))
-    output.write(chunk(b'IDAT', zlib.compress(top * 240 + bottom * 240)))
-    output.write(chunk(b'IEND', b''))
+pattern = Path(sys.argv[1])
+for path, rows in (
+    (pattern, top * 240 + bottom * 240),
+    (pattern.with_name('alternate.png'), top * 239 + bottom * 241),
+):
+    with path.open('wb') as output:
+        output.write(b'\x89PNG\r\n\x1a\n')
+        output.write(chunk(b'IHDR', struct.pack('!2I5B', 640, 480, 8, 2, 0, 0, 0)))
+        output.write(chunk(b'IDAT', zlib.compress(rows)))
+        output.write(chunk(b'IEND', b''))
 PY
 
 printf '%s\n' 'xwayland disable' 'output * mode 640x480 scale 1 transform normal' \
@@ -152,7 +158,7 @@ portal_dir=${SHOTBEAM_PORTAL_LIBEXEC:-/usr/libexec}
 portal_wlr=${SHOTBEAM_PORTAL_WLR:-$portal_dir/xdg-desktop-portal-wlr}
 dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
     XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY
-"$portal_wlr" --loglevel DEBUG --config "$work/wlr.conf" > "$work/portal-wlr.log" 2>&1 &
+"$portal_wlr" --loglevel TRACE --config "$work/wlr.conf" > "$work/portal-wlr.log" 2>&1 &
 pids+=("$!")
 portal_name() {
     gdbus call --session --timeout 1 --dest org.freedesktop.DBus \
@@ -174,6 +180,18 @@ portal_ready() {
     [[ $reply =~ $mask ]] && (( (10#${BASH_REMATCH[1]} & 1) != 0 ))
 }
 wait_for 'ScreenCast monitor source' portal_ready
+
+# Keep the virtual output repainting while preserving the four sample colors.
+# Some compositors defer capture of an unchanged output until the next repaint.
+(
+    while :; do
+        for pattern in alternate.png pattern.png; do
+            swaymsg output '*' bg "$work/$pattern" stretch >/dev/null
+            sleep 0.5
+        done
+    done
+) > "$work/repaint.log" 2>&1 &
+pids+=("$!")
 
 timeout 180 cargo test --locked --manifest-path "$root/apps/desktop/src-tauri/platform-core/Cargo.toml" \
     --test wayland_screencast -- --ignored --nocapture
