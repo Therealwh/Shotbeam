@@ -26,7 +26,7 @@ Changes to the release workflow, `scripts/release.py`, or `apps/desktop/` on `wo
 
 ### Verify a published preview
 
-Run **Actions → Published package smoke** with the published tag. The workflow downloads the public installer for each platform and checks its SHA-256 against the release manifest before running it. Use the individual jobs to review NSIS installation and removal, DEB installation and launch, AppImage launch, and launching the application from the mounted DMG.
+Run **Actions → Published package smoke** with the published tag. The workflow downloads the public installer for each platform and checks its SHA-256 against the release manifest before running it. Use the individual jobs to review NSIS installation and removal, DEB installation and launch, AppImage launch, and launching a temporary copy of Shotbeam.app from the DMG.
 
 ## Stable release and updates
 

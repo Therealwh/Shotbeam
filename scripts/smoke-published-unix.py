@@ -52,7 +52,8 @@ def x11_window(group):
     )
     for window in matches.stdout.splitlines():
         owner = subprocess.run(
-            ["xdotool", "getwindowpid", window], capture_output=True, text=True, timeout=3,
+            ["xdotool", "getwindowpid", window],
+            capture_output=True, text=True, timeout=3,
         )
         if owner.returncode == 0 and owner.stdout.strip().isdigit():
             with suppress(ProcessLookupError):

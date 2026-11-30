@@ -34,6 +34,7 @@ is_mounted() {
 
 cleanup() {
     local result=$? state
+    trap '' INT TERM
     trap - EXIT
     if $purge_deb; then
         state=$(package_state)
@@ -56,6 +57,9 @@ cleanup() {
         fi
     fi
     rm -rf -- "$work" || result=1
+    if [[ $result == 0 ]]; then
+        printf 'Published %s %s smoke passed, including cleanup.\n' "$format" "$version"
+    fi
     exit "$result"
 }
 trap cleanup EXIT
@@ -99,7 +103,7 @@ case "$format" in
         bundle="$work/Applications/Shotbeam.app"
         ditto "$mountpoint/Shotbeam.app" "$bundle"
         executable=$(python3 -I "$script_dir/smoke-published-unix.py" bundle "$bundle" "$version")
-        lipo -verify_arch arm64 "$executable" || fail 'The macOS executable does not contain arm64.'
+        lipo "$executable" -verify_arch arm64 || fail 'The macOS executable does not contain arm64.'
         ;;
 esac
 
@@ -110,4 +114,3 @@ else
     xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' \
         dbus-run-session -- python3 -I "$script_dir/smoke-published-unix.py" run "$format" "$work" "$executable"
 fi
-printf 'Published %s %s smoke passed, including cleanup of the application process.\n' "$format" "$version"
