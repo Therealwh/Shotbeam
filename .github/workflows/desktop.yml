@@ -69,3 +69,10 @@ jobs:
       - run: npm ci
       - run: npm run tauri -- build --debug --no-bundle -- --locked
       - run: cargo test --locked --manifest-path src-tauri/platform-core/Cargo.toml
+      - if: runner.os == 'Linux'
+        name: Test capture through Wayland ScreenCast
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y --no-install-recommends sway swaybg grim python3-pil dbus libglib2.0-bin \
+            pipewire pipewire-bin wireplumber xdg-desktop-portal xdg-desktop-portal-wlr
+          bash ../../scripts/smoke-wayland.sh

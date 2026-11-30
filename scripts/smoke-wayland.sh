@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Run as a regular user on a disposable Linux test host.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+case ${1:-} in
+    '')
+        [[ $(uname -s) == Linux && $EUID -ne 0 ]] || {
+            printf '%s\n' 'Run this test as a regular user on Linux.' >&2
+            exit 2
+        }
+        exec dbus-run-session -- bash "$0" --private-session
+        ;;
+    --private-session)
+        [[ $(uname -s) == Linux && $EUID -ne 0 ]] || exit 2
+        : "${DBUS_SESSION_BUS_ADDRESS:?run without arguments to create a private test bus}"
+        ;;
+    *) exit 2 ;;
+esac
+
+work=$(mktemp -d /tmp/shotbeam-wayland.XXXXXXXX)
+pids=()
+cleanup() {
+    local status=$? index log
+    trap - EXIT
+    for ((index=${#pids[@]} - 1; index >= 0; index--)); do
+        kill "${pids[index]}" 2>/dev/null || true
+    done
+    if ((status != 0)); then
+        for log in "$work"/*.log; do
+            [[ -f $log ]] || continue
+            printf '\n%s\n' "${log##*/}" >&2
+            tail -n 40 "$log" >&2
+        done
+    fi
+    wait || true
+    rm -rf -- "$work"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export XDG_RUNTIME_DIR="$work/runtime" XDG_CONFIG_HOME="$work/config"
+export XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data"
+export XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland
+export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman
+export WLR_LIBINPUT_NO_DEVICES=1 SHOTBEAM_WAYLAND_SMOKE_DIR="$work"
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR
+mkdir -m 700 -- "$XDG_RUNTIME_DIR"
+mkdir -p -- "$XDG_CONFIG_HOME/xdg-desktop-portal"
+
+python3 - "$work/pattern.png" <<'PY'
+import struct
+import sys
+import zlib
+
+
+def chunk(kind, data):
+    return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
+
+
+red, green, blue, white = bytes((255, 0, 0)), bytes((0, 255, 0)), bytes((0, 0, 255)), bytes((255, 255, 255))
+top = b'\0' + red * 320 + green * 320
+bottom = b'\0' + blue * 320 + white * 320
+with open(sys.argv[1], 'wb') as output:
+    output.write(b'\x89PNG\r\n\x1a\n')
+    output.write(chunk(b'IHDR', struct.pack('!2I5B', 640, 480, 8, 2, 0, 0, 0)))
+    output.write(chunk(b'IDAT', zlib.compress(top * 240 + bottom * 240)))
+    output.write(chunk(b'IEND', b''))
+PY
+
+printf '%s\n' 'xwayland disable' 'output * mode 640x480 scale 1 transform normal' \
+    "output * bg $work/pattern.png stretch" > "$work/sway.conf"
+cat > "$XDG_CONFIG_HOME/xdg-desktop-portal/sway-portals.conf" <<'CONF'
+[preferred]
+default=none
+org.freedesktop.impl.portal.ScreenCast=wlr
+CONF
+cat > "$work/choose-output" <<'CHOOSER'
+#!/usr/bin/env bash
+set -euo pipefail
+work=${SHOTBEAM_WAYLAND_SMOKE_DIR:?}
+mapfile -t offered
+choice=$(<"$work/choice")
+case $choice in
+    accept)
+        [[ ${#offered[@]} -eq 1 && ${offered[0]} == HEADLESS-* ]] || exit 1
+        printf '%s\n' "$choice" >> "$work/chosen.log"
+        printf '%s\n' "${offered[0]}"
+        ;;
+    cancel) printf '%s\n' "$choice" >> "$work/chosen.log" ;;
+    *) exit 1 ;;
+esac
+CHOOSER
+chmod 700 "$work/choose-output"
+printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=%s\nmax_fps=5\n' \
+    "$work/choose-output" > "$work/wlr.conf"
+
+wait_for() {
+    local label=$1 attempt
+    shift
+    for ((attempt=0; attempt<100; attempt++)); do
+        if "$@"; then return; fi
+        sleep 0.1
+    done
+    printf 'Timed out waiting for %s\n' "$label" >&2
+    return 1
+}
+
+sway --config "$work/sway.conf" > "$work/sway.log" 2>&1 &
+pids+=("$!")
+wayland_socket() {
+    local socket
+    for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
+        if [[ -S $socket ]]; then
+            export WAYLAND_DISPLAY=${socket##*/}
+            return 0
+        fi
+    done
+    return 1
+}
+wait_for Sway wayland_socket
+pattern_ready() {
+    timeout 2 grim "$work/ready.png" >/dev/null 2>&1 && python3 - "$work/ready.png" <<'PY'
+import sys
+from PIL import Image
+
+with Image.open(sys.argv[1]) as image:
+    rgb = image.convert('RGB')
+    if rgb.size != (640, 480):
+        sys.exit(1)
+    points = [(80, 60), (560, 60), (80, 420), (560, 420)]
+    colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)]
+    sys.exit([rgb.getpixel(point) for point in points] != colors)
+PY
+}
+wait_for 'Sway test pattern' pattern_ready
+
+pipewire > "$work/pipewire.log" 2>&1 &
+pids+=("$!")
+pipewire_ready() { timeout 1 pw-cli info 0 >/dev/null 2>&1; }
+wait_for PipeWire pipewire_ready
+wireplumber > "$work/wireplumber.log" 2>&1 &
+pids+=("$!")
+
+portal_dir=${SHOTBEAM_PORTAL_LIBEXEC:-/usr/libexec}
+"$portal_dir/xdg-desktop-portal-wlr" --config "$work/wlr.conf" > "$work/portal-wlr.log" 2>&1 &
+pids+=("$!")
+portal_name() {
+    gdbus call --session --timeout 1 --dest org.freedesktop.DBus \
+        --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner \
+        "$1" 2>/dev/null | grep -qx '(true,)'
+}
+wait_for 'wlroots portal backend' portal_name org.freedesktop.impl.portal.desktop.wlr
+"$portal_dir/xdg-desktop-portal" > "$work/portal.log" 2>&1 &
+pids+=("$!")
+portal_ready() {
+    gdbus call --session --timeout 1 --dest org.freedesktop.portal.Desktop \
+        --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get \
+        org.freedesktop.portal.ScreenCast AvailableSourceTypes 2>/dev/null | grep -qx '(<uint32 1>,)'
+}
+wait_for 'ScreenCast portal' portal_ready
+
+timeout 180 cargo test --locked --manifest-path "$root/apps/desktop/src-tauri/platform-core/Cargo.toml" \
+    --test wayland_screencast -- --ignored --nocapture
