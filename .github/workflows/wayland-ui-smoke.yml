@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        smoke_case: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/test/wayland-portal' && '["default","screenshot","screencast-timeout"]' || format('["{0}"]', inputs.smoke_case || 'default')) }}
+        smoke_case: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/test/wayland-timeout-feedback' && '["screencast-timeout"]' || (github.event_name == 'push' && github.ref == 'refs/heads/test/wayland-portal' && '["default","screenshot","screencast-timeout"]') || format('["{0}"]', inputs.smoke_case || 'default')) }}
     runs-on: ubuntu-24.04
     container: debian:forky-slim
     timeout-minutes: 30

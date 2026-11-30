@@ -21,6 +21,7 @@ WORK = Path(os.environ["SHOTBEAM_WAYLAND_SMOKE_DIR"])
 CHOOSER = "Shotbeam Smoke Source Chooser"
 CAPTURE = "Capture via Wayland ScreenCast"
 SCREENSHOT = "Choose what to capture"
+TIMEOUT_MESSAGE = "No frame arrived in time. Try again."
 TIMEOUT_RELEASE = WORK / "release-stalled-chooser"
 FIXTURE = "Shotbeam Wayland fixture"
 MONITOR = "Monitor: HEADLESS-1"
@@ -170,6 +171,32 @@ def activate(button):
         raise RuntimeError(f"Could not activate {button.get_name()!r} through AT-SPI")
 
 
+def has_timeout_message():
+    for node in accessible_nodes("Shotbeam"):
+        if TIMEOUT_MESSAGE in (node.get_name() or ""):
+            return True
+        text = node.get_text_iface()
+        if text is not None and TIMEOUT_MESSAGE in (Atspi.Text.get_text(text, 0, -1) or ""):
+            return True
+    return False
+
+
+def portal_close_calls():
+    trace = (WORK / "portal-close.log").read_text(encoding="utf-8")
+    request = re.search(
+        r"path=/org/freedesktop/portal/desktop/request/([^/]+)/([^;]+)_start; "
+        r"interface=org\.freedesktop\.portal\.Request; member=Close\b",
+        trace,
+    )
+    if request is None:
+        return False
+    sender, token = request.groups()
+    return (
+        f"path=/org/freedesktop/portal/desktop/session/{sender}/{token}; "
+        "interface=org.freedesktop.portal.Session; member=Close"
+    ) in trace
+
+
 def verify_image(path, size, colors):
     from PIL import Image
 
@@ -291,6 +318,16 @@ def drive(pid, case, pointer):
             raise RuntimeError("The chooser closed before Shotbeam's timeout was observed")
 
         print(f"Shotbeam returned after {elapsed:.1f}s with the chooser still open", flush=True)
+        wait_for("matching Request.Close and Session.Close calls", portal_close_calls)
+        print("Shotbeam sent Request.Close and Session.Close for the same ScreenCast attempt", flush=True)
+        settings = wait_for("Settings button", lambda: accessible_button("Shotbeam", lambda name: name == "Settings"))
+        activate(settings)
+        wait_for("timeout message in Settings", has_timeout_message)
+        close_settings = wait_for(
+            "Close settings button", lambda: accessible_button("Shotbeam", lambda name: name == "Close settings")
+        )
+        activate(close_settings)
+        print("Settings displayed the capture timeout message", flush=True)
         check_choices()
         check_result(None)
         # xdpw waits synchronously for its chooser. Release it without selecting

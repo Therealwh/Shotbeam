@@ -342,6 +342,13 @@ fi
 pids+=("$!")
 
 if ((ui)); then
+    if [[ $ui_case == screencast-timeout ]]; then
+        dbus-monitor --session \
+            "type='method_call',interface='org.freedesktop.portal.Request',member='Close'" \
+            "type='method_call',interface='org.freedesktop.portal.Session',member='Close'" \
+            > "$work/portal-close.log" 2>&1 &
+        pids+=("$!")
+    fi
     # GitHub's job container can block WebKit's nested bubblewrap namespaces.
     # Only the disposable, unprivileged app with its bundled frontend needs this.
     WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
