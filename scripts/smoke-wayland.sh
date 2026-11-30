@@ -13,11 +13,32 @@ case ${1:-} in
     *) exit 2 ;;
 esac
 ui=0
-case $# in
-    0) ;;
-    2) [[ $1 == --ui && $2 == /* && -x $2 ]] || exit 2; ui=1; app=$2 ;;
-    *) printf 'Usage: %s [--ui /absolute/path/to/shotbeam]\n' "$0" >&2; exit 2 ;;
-esac
+ui_case=default
+if (($#)); then
+    if [[ $# -lt 2 || $# -gt 3 || $1 != --ui || $2 != /* || ! -x $2 ]]; then
+        printf 'Usage: %s [--ui /absolute/path/to/shotbeam [default|screenshot|screencast-timeout]]\n' "$0" >&2
+        exit 2
+    fi
+    ui=1
+    app=$2
+    ui_case=${3:-default}
+    case $ui_case in
+        default|screencast-timeout) ;;
+        screenshot)
+            [[ -x $root/scripts/smoke-wayland-pointer ]] || {
+                printf '%s\n' 'The Screenshot case needs the smoke-wayland-pointer helper.' >&2
+                exit 2
+            }
+            # xdpw 0.8.5 writes a fixed filename. Use this case in a disposable
+            # job container and refuse to overwrite an existing file.
+            [[ ! -e /tmp/out.png && ! -L /tmp/out.png ]] || {
+                printf '%s\n' 'The Screenshot case requires an unused /tmp/out.png.' >&2
+                exit 2
+            }
+            ;;
+        *) printf 'Unknown Wayland UI case: %s\n' "$ui_case" >&2; exit 2 ;;
+    esac
+fi
 
 work=$(mktemp -d /tmp/shotbeam-wayland.XXXXXXXX)
 pids=()
@@ -35,6 +56,9 @@ cleanup() {
         done
     fi
     wait || true
+    if [[ $ui_case == screenshot && -O /tmp/out.png ]]; then
+        rm -f -- /tmp/out.png
+    fi
     rm -rf -- "$work"
     exit "$status"
 }
@@ -47,6 +71,7 @@ export XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data"
 export XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland
 export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman
 export WLR_LIBINPUT_NO_DEVICES=1 SHOTBEAM_WAYLAND_SMOKE_DIR="$work"
+export SHOTBEAM_WAYLAND_SMOKE_CASE="$ui_case"
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR
 mkdir -m 700 -- "$XDG_RUNTIME_DIR"
 mkdir -p -- "$XDG_CONFIG_HOME/xdg-desktop-portal"
@@ -100,6 +125,13 @@ cat > "$XDG_CONFIG_HOME/xdg-desktop-portal/sway-portals.conf" <<'CONF'
 default=none
 org.freedesktop.impl.portal.ScreenCast=wlr
 CONF
+if [[ $ui_case == screenshot ]]; then
+    # The desktop portal needs an Access implementation to expose Screenshot.
+    # The interactive request itself goes to wlr, which waits for real slurp input.
+    printf '%s\n' 'org.freedesktop.impl.portal.Access=gtk' \
+        'org.freedesktop.impl.portal.Screenshot=wlr' \
+        >> "$XDG_CONFIG_HOME/xdg-desktop-portal/sway-portals.conf"
+fi
 cat > "$work/choose-output" <<'CHOOSER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -260,7 +292,9 @@ portal_dir=${SHOTBEAM_PORTAL_LIBEXEC:-/usr/libexec}
 portal_wlr=${SHOTBEAM_PORTAL_WLR:-$portal_dir/xdg-desktop-portal-wlr}
 dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
     XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY
-"$portal_wlr" --loglevel TRACE --config "$work/wlr.conf" > "$work/portal-wlr.log" 2>&1 &
+# xdpw's interactive Screenshot path launches slurp, which reads optional
+# geometry from stdin before it maps its overlay. Give it EOF, like a daemon.
+"$portal_wlr" --loglevel TRACE --config "$work/wlr.conf" </dev/null > "$work/portal-wlr.log" 2>&1 &
 pids+=("$!")
 portal_name() {
     gdbus call --session --timeout 1 --dest org.freedesktop.DBus \
@@ -282,6 +316,18 @@ portal_ready() {
     [[ $reply =~ $mask ]] && (( (10#${BASH_REMATCH[1]} & 3) == 3 ))
 }
 wait_for 'ScreenCast monitor and window sources' portal_ready
+if [[ $ui_case == screenshot ]]; then
+    screenshot_ready() {
+        local reply
+        reply=$(gdbus call --session --timeout 1 --dest org.freedesktop.portal.Desktop \
+            --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get \
+            org.freedesktop.portal.Screenshot version 2> "$work/screenshot-probe.log") || return 1
+        printf '%s\n' "$reply" > "$work/screenshot-probe.log"
+        local version='^\(<uint32 ([0-9]{1,10})>,\)$'
+        [[ $reply =~ $version ]] && ((10#${BASH_REMATCH[1]} >= 2))
+    }
+    wait_for 'interactive Screenshot portal' screenshot_ready
+fi
 
 # Keep the virtual output repainting while preserving the four sample colors.
 # Some compositors defer capture of an unchanged output until the next repaint.
@@ -301,7 +347,10 @@ if ((ui)); then
     WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
         LIBGL_ALWAYS_SOFTWARE=1 "$app" > "$work/shotbeam.log" 2>&1 &
     pids+=("$!")
-    timeout -k 5 120 /usr/bin/python3 -I "$work/ui.py" drive "${pids[-1]}"
+    ui_timeout=120
+    if [[ $ui_case == screencast-timeout ]]; then ui_timeout=170; fi
+    timeout -k 5 "$ui_timeout" /usr/bin/python3 -I "$work/ui.py" drive "${pids[-1]}" "$ui_case" \
+        "$root/scripts/smoke-wayland-pointer"
 else
     timeout 180 cargo test --locked --manifest-path "$root/apps/desktop/src-tauri/platform-core/Cargo.toml" \
         --test wayland_screencast -- --ignored --nocapture

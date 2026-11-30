@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Drive Shotbeam and the wlroots portal's GTK dmenu chooser on private Sway."""
+"""Drive the Shotbeam capture controls and portal selectors on private Sway."""
 
 from contextlib import closing
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,8 @@ from gi.repository import Atspi, GLib
 WORK = Path(os.environ["SHOTBEAM_WAYLAND_SMOKE_DIR"])
 CHOOSER = "Shotbeam Smoke Source Chooser"
 CAPTURE = "Capture via Wayland ScreenCast"
+SCREENSHOT = "Choose what to capture"
+TIMEOUT_RELEASE = WORK / "release-stalled-chooser"
 FIXTURE = "Shotbeam Wayland fixture"
 MONITOR = "Monitor: HEADLESS-1"
 WINDOW = f"Window: {FIXTURE}"
@@ -61,7 +64,20 @@ def choose():
         finish(window, "timeout")
         return GLib.SOURCE_REMOVE
 
-    GLib.timeout_add_seconds(25, expire)
+    stall = (
+        os.environ.get("SHOTBEAM_WAYLAND_SMOKE_CASE") == "screencast-timeout"
+        and not TIMEOUT_RELEASE.exists()
+    )
+    if stall:
+        # Leave the chooser open until the driver observes Shotbeam's own deadline.
+        def release():
+            if not TIMEOUT_RELEASE.exists():
+                return GLib.SOURCE_CONTINUE
+            finish(window, "released after app timeout")
+            return GLib.SOURCE_REMOVE
+
+        GLib.timeout_add(100, release)
+    GLib.timeout_add_seconds(95 if stall else 25, expire)
     window.show_all()
     Gtk.main()
     if outcome is None:
@@ -194,7 +210,17 @@ def verify_library(profile, expected):
     return rows
 
 
-def drive(pid):
+def slurp_visible():
+    # slurp's translucent white overlay changes the red corner of HEADLESS-1.
+    from PIL import Image
+
+    png = subprocess.check_output(["grim", "-o", "HEADLESS-1", "-"], timeout=2)
+    with Image.open(BytesIO(png)) as image:
+        red, green, blue = image.convert("RGB").getpixel((80, 60))
+        return red == 255 and 50 <= green <= 80 and green == blue
+
+
+def drive(pid, case, pointer):
     if Atspi.init() != 0:
         raise RuntimeError("Could not connect to the private accessibility bus")
     Atspi.set_timeout(800, 1500)
@@ -206,23 +232,22 @@ def drive(pid):
     def capture_button(enabled=True):
         return accessible_button("Shotbeam", lambda name: name == CAPTURE, enabled=enabled)
 
-    def capture(label, prefix=False, result=None):
-        nonlocal previous_rows
-        print(f"ScreenCast via Shotbeam: {label}", flush=True)
+    def start_screencast():
         activate(wait_for("enabled Shotbeam ScreenCast button", capture_button))
         wait_for("disabled Shotbeam ScreenCast button", lambda: capture_button(enabled=False))
         wait_for("visible GTK chooser on HEADLESS-2", lambda: mapped(CHOOSER, "HEADLESS-2"))
-        button = wait_for(
-            f"source button {label!r}",
-            lambda: accessible_button(
-                CHOOSER, lambda name: name.startswith(label + " ") if prefix else name == label
-            ),
-            seconds=6,
-        )
-        chosen_labels.append(button.get_name() if result else "cancel")
-        activate(button)
-        wait_for("chooser dismissal", lambda: not any(node["name"] == CHOOSER for node, _ in windows()))
-        wait_for("Shotbeam to finish capture", capture_button, seconds=22)
+
+    def chooser_gone():
+        return not any(node["name"] == CHOOSER for node, _ in windows())
+
+    def check_choices():
+        log = WORK / "gtk-choices.log"
+        actual = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        if actual != chosen_labels:
+            raise RuntimeError(f"Unexpected chooser actions: {actual}; expected {chosen_labels}")
+
+    def check_result(result):
+        nonlocal previous_rows
         if result is not None:
             expected.append(result)
         rows = verify_library(profile, expected)
@@ -236,9 +261,68 @@ def drive(pid):
                 f"Shotbeam library entry for {dimensions}",
                 lambda: accessible_button("Shotbeam", lambda name: dimensions in name),
             )
-        actual_choices = (WORK / "gtk-choices.log").read_text(encoding="utf-8").splitlines()
-        if actual_choices != chosen_labels:
-            raise RuntimeError(f"Unexpected chooser actions: {actual_choices}")
+
+    def capture(label, prefix=False, result=None):
+        print(f"ScreenCast via Shotbeam: {label}", flush=True)
+        start_screencast()
+        button = wait_for(
+            f"source button {label!r}",
+            lambda: accessible_button(
+                CHOOSER, lambda name: name.startswith(label + " ") if prefix else name == label
+            ),
+            seconds=6,
+        )
+        chosen_labels.append(button.get_name() if result else "cancel")
+        activate(button)
+        wait_for("chooser dismissal", chooser_gone)
+        wait_for("Shotbeam to finish capture", capture_button, seconds=22)
+        check_result(result)
+        check_choices()
+
+    def screencast_timeout():
+        print("ScreenCast via Shotbeam: wait for the app deadline", flush=True)
+        start = time.monotonic()
+        start_screencast()
+        wait_for("ScreenCast button re-enabled after timeout", capture_button, seconds=75)
+        elapsed = time.monotonic() - start
+        if not 58 <= elapsed <= 78:
+            raise RuntimeError(f"ScreenCast returned after {elapsed:.1f}s, expected the 60s deadline")
+        if chooser_gone():
+            raise RuntimeError("The chooser closed before Shotbeam's timeout was observed")
+
+        print(f"Shotbeam returned after {elapsed:.1f}s with the chooser still open", flush=True)
+        check_choices()
+        check_result(None)
+        # xdpw waits synchronously for its chooser. Release it without selecting
+        # anything after the app timeout, then exercise a fresh request.
+        TIMEOUT_RELEASE.touch()
+        wait_for("stalled chooser to close", chooser_gone)
+        release = "released after app timeout"
+        wait_for(
+            "stalled chooser to exit without choosing a source",
+            lambda: (WORK / "gtk-choices.log").exists()
+            and (WORK / "gtk-choices.log").read_text(encoding="utf-8").splitlines() == [release],
+        )
+        chosen_labels.append(release)
+
+    def screenshot_capture():
+        def screenshot_button():
+            return accessible_button("Shotbeam", lambda name: name == SCREENSHOT)
+
+        print("Screenshot portal via Shotbeam: select a region in slurp", flush=True)
+        activate(wait_for("enabled Shotbeam Screenshot button", screenshot_button))
+        wait_for("real slurp overlay on HEADLESS-1", slurp_visible)
+        if capture_button() is not None or Path("/tmp/out.png").exists():
+            raise RuntimeError("The Screenshot request did not wait for a region selection")
+        check_result(None)
+        # Select across all four fixture colors, with sample points outside the
+        # centered GTK window. slurp includes both endpoints in its dimensions.
+        subprocess.run([pointer, "40", "40", "599", "439", "1920", "900"], check=True, timeout=5)
+        wait_for("Shotbeam to finish the Screenshot request", screenshot_button, seconds=22)
+        if not Path("/tmp/out.png").is_file():
+            raise RuntimeError("The wlroots Screenshot backend did not write its PNG")
+        check_result(((560, 400), monitor[1]))
+        check_choices()
 
     wait_for("visible Shotbeam main window on HEADLESS-2", lambda: mapped("Shotbeam", "HEADLESS-2", pid), 25)
     wait_for("Shotbeam ScreenCast control", capture_button, 25)
@@ -247,16 +331,26 @@ def drive(pid):
 
     monitor = ((640, 480), [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)])
     fixture = ((256, 160), [(255, 255, 0), (0, 255, 255), (255, 0, 255), (0, 0, 0)])
-    capture(MONITOR, prefix=True, result=monitor)
-    capture("Cancel")
-    capture(WINDOW, prefix=True, result=fixture)
-    print("Wayland GUI smoke passed: monitor, cancel, and GTK window retry", flush=True)
+    if case == "screenshot":
+        screenshot_capture()
+        print("Wayland GUI smoke passed: interactive Screenshot portal", flush=True)
+    elif case == "screencast-timeout":
+        screencast_timeout()
+        capture(WINDOW, prefix=True, result=fixture)
+        print("Wayland GUI smoke passed: Shotbeam ScreenCast timeout and GTK window retry", flush=True)
+    elif case == "default":
+        capture(MONITOR, prefix=True, result=monitor)
+        capture("Cancel")
+        capture(WINDOW, prefix=True, result=fixture)
+        print("Wayland GUI smoke passed: monitor, cancel, and GTK window retry", flush=True)
+    else:
+        raise ValueError(f"Unknown Wayland UI case: {case}")
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["chooser"]:
         choose()
-    elif len(sys.argv) == 3 and sys.argv[1] == "drive":
-        drive(int(sys.argv[2]))
+    elif len(sys.argv) == 5 and sys.argv[1] == "drive":
+        drive(int(sys.argv[2]), sys.argv[3], sys.argv[4])
     else:
-        raise SystemExit("Expected chooser or drive <shotbeam-pid>")
+        raise SystemExit("Expected chooser or drive <shotbeam-pid> <case> <pointer-helper>")
