@@ -3,9 +3,9 @@ name: Desktop
 on:
   workflow_dispatch:
   push:
-    paths: ['apps/desktop/**', 'scripts/**', '.github/workflows/desktop.yml']
+    paths: ['apps/desktop/**', 'scripts/**', '.github/workflows/desktop.yml', '.gitattributes']
   pull_request:
-    paths: ['apps/desktop/**', 'scripts/**', '.github/workflows/desktop.yml']
+    paths: ['apps/desktop/**', 'scripts/**', '.github/workflows/desktop.yml', '.gitattributes']
 
 permissions:
   contents: read
