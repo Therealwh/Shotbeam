@@ -2,14 +2,32 @@ name: Wayland GUI smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      smoke_case:
+        description: Capture scenario to run
+        type: choice
+        default: default
+        options:
+          - default
+          - screenshot
+          - screencast-timeout
   push:
-    paths: ['.github/workflows/wayland-ui-smoke.yml', 'scripts/smoke-wayland-ui.py']
+    paths:
+      - '.github/workflows/wayland-ui-smoke.yml'
+      - 'scripts/smoke-wayland-ui.py'
+      - 'scripts/smoke-wayland.sh'
+      - 'scripts/smoke-wayland-pointer.c'
 
 permissions:
   contents: read
 
 jobs:
   wayland-ui:
+    name: ${{ matrix.smoke_case == 'default' && 'wayland-ui' || format('Wayland GUI ({0})', matrix.smoke_case) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        smoke_case: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/test/wayland-portal' && '["default","screenshot","screencast-timeout"]' || format('["{0}"]', inputs.smoke_case || 'default')) }}
     runs-on: ubuntu-24.04
     container: debian:forky-slim
     timeout-minutes: 30
@@ -37,9 +55,16 @@ jobs:
         run: |
           npm ci
           npm run tauri -- build --debug --no-bundle -- --locked
-      - name: Drive Shotbeam and the visible ScreenCast chooser
+      - name: Install Screenshot case dependencies
+        if: matrix.smoke_case == 'screenshot'
+        run: |
+          apt-get install -y --no-install-recommends \
+            xdg-desktop-portal-gtk slurp libwayland-dev librust-wayland-protocols-wlr-dev
+      - name: Drive Shotbeam and the portal selector
         shell: bash
         timeout-minutes: 5
+        env:
+          SHOTBEAM_SMOKE_CASE: ${{ matrix.smoke_case }}
         run: |
           useradd --create-home shotbeam-smoke
           fixture=$(mktemp -d)
@@ -48,5 +73,12 @@ jobs:
           install -d "$fixture/scripts"
           install -m 644 scripts/smoke-wayland.sh scripts/smoke-wayland-ui.py "$fixture/scripts/"
           install -m 755 apps/desktop/src-tauri/target/debug/shotbeam "$fixture/shotbeam"
+          if [[ $SHOTBEAM_SMOKE_CASE == screenshot ]]; then
+            protocol=(/usr/share/cargo/registry/wayland-protocols-wlr-*/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml)
+            wayland-scanner client-header "${protocol[0]}" "$fixture/virtual-pointer.h"
+            wayland-scanner private-code "${protocol[0]}" "$fixture/virtual-pointer.c"
+            cc -I "$fixture" scripts/smoke-wayland-pointer.c "$fixture/virtual-pointer.c" \
+              -lwayland-client -o "$fixture/scripts/smoke-wayland-pointer"
+          fi
           timeout -k 10 220 runuser -u shotbeam-smoke -- \
-            bash "$fixture/scripts/smoke-wayland.sh" --ui "$fixture/shotbeam"
+            bash "$fixture/scripts/smoke-wayland.sh" --ui "$fixture/shotbeam" "$SHOTBEAM_SMOKE_CASE"
