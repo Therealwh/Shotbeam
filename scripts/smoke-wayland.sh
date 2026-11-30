@@ -77,6 +77,7 @@ for path, rows in (
 PY
 
 printf '%s\n' 'xwayland disable' 'output * mode 640x480 scale 1 transform normal' \
+    'for_window [title="^Shotbeam Wayland fixture$"] floating enable, border none, move position center' \
     "output * bg $work/pattern.png stretch" > "$work/sway.conf"
 cat > "$XDG_CONFIG_HOME/xdg-desktop-portal/sway-portals.conf" <<'CONF'
 [preferred]
@@ -90,18 +91,21 @@ work=${SHOTBEAM_WAYLAND_SMOKE_DIR:?}
 mapfile -t offered
 choice=$(<"$work/choice")
 case $choice in
-    accept)
-        [[ ${#offered[@]} -eq 1 ]] || exit 1
-        case ${offered[0]} in
-            HEADLESS-*|'Monitor: HEADLESS-'*) ;;
-            *) exit 1 ;;
-        esac
-        printf '%s\n' "$choice" >> "$work/chosen.log"
-        printf '%s\n' "${offered[0]}"
-        ;;
-    cancel) printf '%s\n' "$choice" >> "$work/chosen.log" ;;
+    monitor) label='Monitor: HEADLESS-' ;;
+    window) label='Window: Shotbeam Wayland fixture (' ;;
+    cancel) printf '%s\n' "$choice" >> "$work/chosen.log"; exit 0 ;;
     *) exit 1 ;;
 esac
+matches=()
+for source in "${offered[@]}"; do
+    [[ $source == "$label"* ]] && matches+=("$source")
+done
+if [[ ${#matches[@]} -ne 1 ]] || [[ $choice == window && ${#offered[@]} -ne 1 ]]; then
+    printf 'Unexpected sources for %s: %s\n' "$choice" "${offered[*]}" >> "$work/chosen.log"
+    exit 1
+fi
+printf '%s\n' "$choice" >> "$work/chosen.log"
+printf '%s\n' "${matches[0]}"
 CHOOSER
 chmod 700 "$work/choose-output"
 printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=%s\nmax_fps=5\n' \
@@ -120,17 +124,18 @@ wait_for() {
 
 sway --config "$work/sway.conf" > "$work/sway.log" 2>&1 &
 pids+=("$!")
-wayland_socket() {
-    local socket
+sway_ready() {
+    local socket ipc="$XDG_RUNTIME_DIR/sway-ipc.$UID.${pids[0]}.sock"
+    [[ -S $ipc ]] || return 1
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
         if [[ -S $socket ]]; then
-            export WAYLAND_DISPLAY=${socket##*/}
+            export WAYLAND_DISPLAY=${socket##*/} SWAYSOCK=$ipc
             return 0
         fi
     done
     return 1
 }
-wait_for Sway wayland_socket
+wait_for Sway sway_ready
 pattern_ready() {
     timeout 2 grim "$work/ready.png" >/dev/null 2>&1 && python3 - "$work/ready.png" <<'PY'
 import sys
@@ -146,6 +151,67 @@ with Image.open(sys.argv[1]) as image:
 PY
 }
 wait_for 'Sway test pattern' pattern_ready
+
+GDK_BACKEND=wayland python3 - <<'PY' > "$work/window.log" 2>&1 &
+import gi
+
+gi.require_version('Gtk', '3.0')
+from gi.repository import GLib, Gtk
+
+WIDTH, HEIGHT = 256, 160
+COLORS = [(1, 1, 0), (0, 1, 1), (1, 0, 1), (0, 0, 0)]
+shift = 0
+
+
+def draw(_widget, cr):
+    split = HEIGHT // 2 + shift
+    for (x, y, height), color in zip(
+        [(0, 0, split), (WIDTH // 2, 0, split),
+         (0, split, HEIGHT - split), (WIDTH // 2, split, HEIGHT - split)],
+        COLORS,
+    ):
+        cr.set_source_rgb(*color)
+        cr.rectangle(x, y, WIDTH // 2, height)
+        cr.fill()
+
+
+def repaint():
+    global shift
+    shift = 1 - shift
+    area.queue_draw()
+    return GLib.SOURCE_CONTINUE
+
+
+window = Gtk.Window(title='Shotbeam Wayland fixture', decorated=False, resizable=False)
+area = Gtk.DrawingArea()
+area.set_size_request(WIDTH, HEIGHT)
+area.connect('draw', draw)
+window.add(area)
+window.connect('destroy', Gtk.main_quit)
+window.show_all()
+GLib.timeout_add(500, repaint)
+Gtk.main()
+PY
+pids+=("$!")
+window_ready() {
+    timeout 2 swaymsg -t get_tree | python3 -c '
+import json
+import sys
+
+
+def walk(node):
+    yield node
+    for child in node["nodes"] + node["floating_nodes"]:
+        yield from walk(child)
+
+
+sys.exit(not any(
+    node["name"] == "Shotbeam Wayland fixture" and node["shell"] == "xdg_shell"
+    and (node["rect"]["width"], node["rect"]["height"]) == (256, 160)
+    for node in walk(json.load(sys.stdin))
+))'
+}
+wait_for 'Wayland test window' window_ready
 
 pipewire > "$work/pipewire.log" 2>&1 &
 pids+=("$!")
@@ -175,11 +241,11 @@ portal_ready() {
         --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get \
         org.freedesktop.portal.ScreenCast AvailableSourceTypes 2> "$work/portal-probe.log") || return 1
     printf '%s\n' "$reply" > "$work/portal-probe.log"
-    # Monitor is bit 0. A compositor can also advertise window capture.
+    # Require both monitor (bit 0) and window (bit 1) capture.
     local mask='^\(<uint32 ([0-9]{1,10})>,\)$'
-    [[ $reply =~ $mask ]] && (( (10#${BASH_REMATCH[1]} & 1) != 0 ))
+    [[ $reply =~ $mask ]] && (( (10#${BASH_REMATCH[1]} & 3) == 3 ))
 }
-wait_for 'ScreenCast monitor source' portal_ready
+wait_for 'ScreenCast monitor and window sources' portal_ready
 
 # Keep the virtual output repainting while preserving the four sample colors.
 # Some compositors defer capture of an unchanged output until the next repaint.
