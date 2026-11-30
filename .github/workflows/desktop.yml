@@ -74,5 +74,31 @@ jobs:
         timeout-minutes: 8
         run: |
           sudo apt-get install -y --no-install-recommends sway swaybg grim python3-pil dbus libglib2.0-bin \
-            pipewire pipewire-bin wireplumber xdg-desktop-portal xdg-desktop-portal-wlr
-          bash ../../scripts/smoke-wayland.sh
+            pipewire pipewire-bin wireplumber xdg-desktop-portal xdg-desktop-portal-wlr \
+            meson ninja-build libwayland-dev libinih-dev libgbm-dev libdrm-dev libsystemd-dev
+
+          # Ubuntu 24.04 ships xdpw 0.7.1, which requires a DMA-BUF format to
+          # start a screencast. The headless Pixman output supplies SHM.
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://codeload.github.com/emersion/xdg-desktop-portal-wlr/tar.gz/refs/tags/v0.8.5 -o "$work/xdpw.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://codeload.github.com/wayland-mirror/wayland-protocols/tar.gz/refs/tags/1.44 -o "$work/protocols.tar.gz"
+          (
+            cd "$work"
+            sha256sum --check <<'SUMS'
+          4a789d4f814c33a689a3f30c21946c8a6b74beb8538602caec20e48cad10ad50  xdpw.tar.gz
+          a8670a81a92a7108deff767a7b725afaa819b6c5a8b857cba41eac6acba783eb  protocols.tar.gz
+          SUMS
+          )
+          tar -xzf "$work/xdpw.tar.gz" -C "$work"
+          tar -xzf "$work/protocols.tar.gz" -C "$work"
+          meson setup "$work/protocols-build" "$work/wayland-protocols-1.44" \
+            --prefix "$work/prefix" -Dtests=false
+          meson install -C "$work/protocols-build"
+          PKG_CONFIG_PATH="$work/prefix/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+            meson setup "$work/xdpw-build" "$work/xdg-desktop-portal-wlr-0.8.5" \
+            -Dsystemd=disabled -Dman-pages=disabled
+          meson compile -C "$work/xdpw-build"
+          SHOTBEAM_PORTAL_WLR="$work/xdpw-build/xdg-desktop-portal-wlr" bash ../../scripts/smoke-wayland.sh

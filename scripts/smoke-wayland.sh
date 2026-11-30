@@ -85,7 +85,11 @@ mapfile -t offered
 choice=$(<"$work/choice")
 case $choice in
     accept)
-        [[ ${#offered[@]} -eq 1 && ${offered[0]} == HEADLESS-* ]] || exit 1
+        [[ ${#offered[@]} -eq 1 ]] || exit 1
+        case ${offered[0]} in
+            HEADLESS-*|'Monitor: HEADLESS-'*) ;;
+            *) exit 1 ;;
+        esac
         printf '%s\n' "$choice" >> "$work/chosen.log"
         printf '%s\n' "${offered[0]}"
         ;;
@@ -145,7 +149,10 @@ wireplumber > "$work/wireplumber.log" 2>&1 &
 pids+=("$!")
 
 portal_dir=${SHOTBEAM_PORTAL_LIBEXEC:-/usr/libexec}
-"$portal_dir/xdg-desktop-portal-wlr" --config "$work/wlr.conf" > "$work/portal-wlr.log" 2>&1 &
+portal_wlr=${SHOTBEAM_PORTAL_WLR:-$portal_dir/xdg-desktop-portal-wlr}
+dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
+    XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY
+"$portal_wlr" --loglevel DEBUG --config "$work/wlr.conf" > "$work/portal-wlr.log" 2>&1 &
 pids+=("$!")
 portal_name() {
     gdbus call --session --timeout 1 --dest org.freedesktop.DBus \
