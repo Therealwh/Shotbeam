@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags: ['v*.*.*']
-    branches: [work/release-workflow]
+    branches: [work/release-workflow, work/first-preview]
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/release.py'
@@ -52,7 +52,7 @@ jobs:
               exit 1
             fi
             version=$(python3 -I scripts/release.py preflight --tag "$GITHUB_REF_NAME")
-          elif [[ "$GITHUB_REF_TYPE" == branch && ( "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF_NAME" == work/release-workflow ) ]]; then
+          elif [[ "$GITHUB_REF_TYPE" == branch && ( "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF_NAME" == work/release-workflow || "$GITHUB_REF_NAME" == work/first-preview ) ]]; then
             [[ "$GITHUB_SHA" == "$source_sha" ]]
             version=$(python3 -I scripts/release.py preflight)
           else
