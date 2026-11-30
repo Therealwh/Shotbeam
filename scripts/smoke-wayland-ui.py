@@ -223,7 +223,7 @@ def slurp_visible():
 
 def ui_text(node):
     text = node.get_text_iface()
-    return text.get_text(0, -1) if text is not None else None
+    return Atspi.Text.get_text(text, 0, -1) if text is not None else None
 
 
 def drive(pid, case, pointer):
