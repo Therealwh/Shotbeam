@@ -24,6 +24,10 @@ Changes to the release workflow, `scripts/release.py`, or `apps/desktop/` on `wo
 4. Merge the release commit to the default branch and wait for a successful **Desktop** workflow run on that exact commit. If the path filters skip it, run **Desktop** manually on the default branch while it points to the release commit. Create the matching protected tag only after CI passes. GitHub builds the packages from the tagged commit, checks the complete set, and then creates the draft.
 5. Review the draft and test the installers. To check downloaded files, keep all four packages beside `SHA256SUMS.txt` and run `sha256sum --check --strict SHA256SUMS.txt` from that directory. A draft or release that already uses the tag must be reviewed in GitHub. The workflow leaves it alone. If a packaging run fails, rerun **all jobs** so every package comes from the same run attempt.
 
+### Verify a published preview
+
+Run **Actions → Published package smoke** with the published tag. The workflow downloads the public installer for each platform and checks its SHA-256 against the release manifest before running it. Use the individual jobs to review NSIS installation and removal, DEB installation and launch, AppImage launch, and launching a temporary copy of Shotbeam.app from the DMG.
+
 ## Stable release and updates
 
 Tags such as `v0.1.0` fail before packaging. Stable releases require a reviewed signing and verification flow for the supported packages, including Windows Authenticode and Apple Developer ID signing and notarization. The updater also needs a production public key and HTTPS endpoint, signed updater assets and metadata, and an installed-app update test. Keep signing credentials in protected release jobs when that flow is implemented. A flag or version change alone cannot enable the stable channel.
