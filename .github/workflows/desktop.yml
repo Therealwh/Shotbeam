@@ -69,6 +69,15 @@ jobs:
       - run: npm ci
       - run: npm run tauri -- build --debug --no-bundle -- --locked
       - run: cargo test --locked --manifest-path src-tauri/platform-core/Cargo.toml
+      - if: runner.os == 'Linux'
+        name: Test X11 capture in Xvfb
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth
+          xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp' \
+            env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=x11 SHOTBEAM_X11_SMOKE=1 \
+            cargo test --locked --manifest-path src-tauri/platform-core/Cargo.toml \
+              --test x11_capture -- --ignored --nocapture
 
   wayland-screencast:
     runs-on: ubuntu-24.04
