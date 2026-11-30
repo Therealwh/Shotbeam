@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "wayland-screencast",
+  "description": "Request one frame from the Wayland ScreenCast chooser",
+  "platforms": [
+    "linux"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-capture-wayland-screencast"
+  ]
+}

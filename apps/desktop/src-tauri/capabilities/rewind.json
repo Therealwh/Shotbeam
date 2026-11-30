@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "rewind-indicator",
+  "description": "Local frame recording status",
+  "platforms": [
+    "windows"
+  ],
+  "windows": [
+    "rewind-indicator-*"
+  ],
+  "permissions": [
+    "allow-rewind-indicator-ready",
+    "allow-rewind-stop"
+  ]
+}

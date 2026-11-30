@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick-shelf-windows",
+  "description": "Drag a copy of the current capture",
+  "platforms": [
+    "windows"
+  ],
+  "windows": [
+    "quick-shelf"
+  ],
+  "permissions": [
+    "allow-quick-shelf-drag"
+  ]
+}

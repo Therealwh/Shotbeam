@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick-shelf",
+  "description": "Actions for the latest local capture",
+  "windows": [
+    "quick-shelf"
+  ],
+  "permissions": [
+    "allow-quick-shelf-get",
+    "allow-quick-shelf-preview",
+    "allow-quick-shelf-ready",
+    "allow-quick-shelf-open",
+    "allow-quick-shelf-copy",
+    "allow-quick-shelf-save",
+    "allow-quick-shelf-dismiss",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-quick-shelf-open-folder",
+    "allow-quick-shelf-delete"
+  ]
+}

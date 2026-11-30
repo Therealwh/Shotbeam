@@ -1,0 +1,230 @@
+:root[data-theme] {
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--shotbeam-background);
+  accent-color: var(--cyan);
+  --shotbeam-background: #15161d;
+  --ink: #f1f1f6;
+  --muted: #afb0c2;
+  --line: #323340;
+  --ground: #101118;
+  --surface: #1b1c25;
+  --cyan: #9becef;
+  --violet: #a69ad9;
+  --shotbeam-on-accent: #101118;
+  --shotbeam-accent-hover: #bfedf1;
+  --shotbeam-grid: #31323e;
+  --shotbeam-selected-ink: #d5c9ff;
+  --shotbeam-selected-line: #8b79c2;
+  --shotbeam-selected-surface: #32294c;
+  --shotbeam-error: #ffb5c0;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --shotbeam-background: #f5f5fa;
+  --ink: #222333;
+  --muted: #55586e;
+  --line: #c8c9d7;
+  --ground: #ecedf5;
+  --surface: #fff;
+  --cyan: #006970;
+  --violet: #635397;
+  --shotbeam-on-accent: #fff;
+  --shotbeam-accent-hover: #00575d;
+  --shotbeam-grid: #ccd0e1;
+  --shotbeam-selected-ink: #473573;
+  --shotbeam-selected-line: #7965aa;
+  --shotbeam-selected-surface: #eae3fa;
+  --shotbeam-error: #9b2640;
+}
+
+/* Keep the established --cyan token as the shared UI accent. */
+:root[data-theme][data-accent="violet"] {
+  --cyan: #c8b5ff;
+  --shotbeam-accent-hover: #e0d3ff;
+}
+
+:root[data-theme="light"][data-accent="violet"] {
+  --cyan: #6340a3;
+  --shotbeam-accent-hover: #503186;
+}
+
+:root[data-theme][data-accent="amber"] {
+  --cyan: #ffd28a;
+  --shotbeam-accent-hover: #ffe4bb;
+}
+
+:root[data-theme="light"][data-accent="amber"] {
+  --cyan: #854800;
+  --shotbeam-accent-hover: #6a3900;
+}
+
+:root[data-interface-size="compact"] {
+  --shotbeam-interface-scale: 0.9;
+}
+
+:root[data-interface-size="large"] {
+  --shotbeam-interface-scale: 1.15;
+}
+
+:root[data-interface-size] .app-shell {
+  min-height: calc(100vh / var(--shotbeam-interface-scale, 1));
+}
+
+/* Scale the editor controls independently of its stage and image zoom. */
+:root[data-interface-size]
+  :is(
+    .app-shell,
+    .editor-export-options,
+    .sb-editor__header,
+    .sb-editor__bar,
+    .sb-editor__options,
+    .sb-editor__footer
+  ) {
+  zoom: var(--shotbeam-interface-scale, 1);
+}
+
+:root[data-theme] .viewfinder {
+  background-image: radial-gradient(var(--shotbeam-grid) 1px, transparent 1px);
+}
+
+:root[data-theme] .primary-button,
+:root[data-theme] .sb-editor .sb-editor__accent,
+:root[data-theme] .quick-shelf .quick-shelf__open {
+  color: var(--shotbeam-on-accent);
+}
+
+:root[data-theme] .quick-shelf .quick-shelf__open:hover:not(:disabled) {
+  background: var(--shotbeam-accent-hover);
+}
+
+/* Map each workspace's existing variables to the shared palette. */
+:root[data-theme] .sb-editor {
+  color-scheme: inherit;
+  --editor-background: var(--ground);
+  --editor-panel: var(--surface);
+  --editor-border: var(--line);
+  --editor-text: var(--ink);
+  --editor-muted: var(--muted);
+  --editor-accent: var(--cyan);
+  --editor-selection: var(--shotbeam-selected-ink);
+}
+
+:root[data-theme] .sb-editor button[aria-pressed="true"] {
+  border-color: var(--shotbeam-selected-line);
+  background: var(--shotbeam-selected-surface);
+}
+
+:root[data-theme] .sb-editor__stage {
+  background-image: radial-gradient(var(--shotbeam-grid) 1px, transparent 1px);
+}
+
+:root[data-theme] .game-compare {
+  color-scheme: inherit;
+  --compare-ink: var(--ink);
+  --compare-muted: var(--muted);
+  --compare-line: var(--line);
+  --compare-surface: var(--surface);
+  --compare-matte: var(--ground);
+  --compare-accent: var(--cyan);
+}
+
+:root[data-theme]
+  :is(.sb-editor__error, .game-compare__error, .quick-shelf__error),
+:root[data-theme] .game-compare__source [role="alert"] {
+  color: var(--shotbeam-error);
+}
+
+/* Keep the comparison composition's matte consistent with the exported PNG. */
+:root[data-theme] .game-compare__composition {
+  background: #101118;
+  --compare-matte: #101118;
+  --compare-accent: #9becef;
+}
+
+:root[data-theme] .region-tools {
+  color: var(--ink);
+  background: var(--shotbeam-background);
+  border-color: var(--line);
+}
+
+:root[data-theme] .region-tools button {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+:root[data-theme]
+  :is(.region-tools button, .appearance-settings input):focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.appearance-settings {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.appearance-settings legend {
+  padding-inline: 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.appearance-settings__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.appearance-settings__controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.appearance-settings__controls select {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.appearance-settings__motion {
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.appearance-settings__motion input {
+  margin: 0;
+}
+
+.appearance-settings p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+:root[data-reduce-motion],
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

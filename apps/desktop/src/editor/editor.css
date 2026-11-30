@@ -1,0 +1,303 @@
+.sb-editor {
+  --editor-background: #101118;
+  --editor-panel: #1b1c25;
+  --editor-border: #363746;
+  --editor-text: #f1f1f6;
+  --editor-muted: #b4b5c7;
+  --editor-accent: #9becef;
+  --editor-selection: #d5c9ff;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--editor-border);
+  border-radius: 12px;
+  background: var(--editor-panel);
+  color: var(--editor-text);
+  color-scheme: dark;
+  font:
+    14px/1.3 "Segoe UI Variable",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+
+.sb-editor *,
+.sb-editor *::before,
+.sb-editor *::after {
+  box-sizing: border-box;
+}
+
+.sb-editor__header,
+.sb-editor__bar,
+.sb-editor__options,
+.sb-editor__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 7px 12px;
+}
+
+.sb-editor__header,
+.sb-editor__footer {
+  justify-content: space-between;
+  background: var(--editor-background);
+}
+
+.sb-editor__header,
+.sb-editor__bar {
+  border-bottom: 1px solid var(--editor-border);
+}
+
+.sb-editor__header h2 {
+  margin: 0;
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--editor-accent);
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.sb-editor__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sb-editor__tools {
+  gap: 4px;
+}
+
+.sb-editor button,
+.sb-editor input,
+.sb-editor select {
+  font: inherit;
+}
+
+.sb-editor button {
+  min-height: 29px;
+  padding: 4px 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 5px;
+  background: var(--editor-panel);
+  color: var(--editor-text);
+  cursor: pointer;
+}
+
+.sb-editor__tools button {
+  border-color: transparent;
+}
+
+.sb-editor button:hover:enabled {
+  border-color: var(--editor-muted);
+}
+
+.sb-editor button[aria-pressed="true"] {
+  color: var(--editor-selection);
+  border-color: #8b79c2;
+  background: #32294c;
+}
+
+.sb-editor .sb-editor__accent {
+  color: var(--editor-background);
+  background: var(--editor-accent);
+  border-color: var(--editor-accent);
+  font-weight: 650;
+}
+
+.sb-editor button:disabled,
+.sb-editor input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sb-editor :is(button, input, canvas):focus-visible {
+  outline: 2px solid var(--editor-accent);
+  outline-offset: 2px;
+}
+
+.sb-editor .sb-editor__glyph {
+  font-size: 17px;
+  line-height: 1;
+  min-width: 30px;
+}
+
+.sb-editor__options {
+  min-height: 46px;
+  color: var(--editor-muted);
+}
+
+.sb-editor__options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 7px;
+}
+
+.sb-editor input:is([type="number"], [type="text"]) {
+  min-height: 29px;
+  padding: 3px 6px;
+  border: 1px solid var(--editor-border);
+  border-radius: 4px;
+  background: var(--editor-background);
+  color: var(--editor-text);
+}
+
+.sb-editor input[type="number"] {
+  width: 74px;
+}
+
+.sb-editor input[type="text"] {
+  width: clamp(84px, 20vw, 210px);
+}
+
+.sb-editor input[type="color"] {
+  width: 30px;
+  height: 27px;
+  padding: 2px;
+  border: 1px solid var(--editor-border);
+  border-radius: 4px;
+  background: var(--editor-background);
+  cursor: pointer;
+}
+
+.sb-editor input[type="range"] {
+  width: 86px;
+  margin: 0;
+  accent-color: var(--editor-accent);
+}
+
+.sb-editor__options output,
+.sb-editor__dimensions {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sb-editor__options output {
+  min-width: 5ch;
+}
+
+.sb-editor__stage {
+  flex: 1 1 auto;
+  padding: 12px;
+  min-height: 140px;
+  height: clamp(170px, calc(100dvh - 255px), 720px);
+  overflow: auto;
+  border-block: 1px solid var(--editor-border);
+  background-color: var(--editor-background);
+  background-image: radial-gradient(#30313d 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.sb-editor__mat {
+  display: grid;
+  place-items: center;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+}
+
+.sb-editor__image {
+  position: relative;
+  flex: none;
+  box-shadow:
+    0 0 0 1px #656678,
+    0 8px 22px #0008;
+  background: repeating-conic-gradient(#272934 0% 25%, #393b48 0% 50%) 50% /
+    16px 16px;
+}
+
+.sb-editor__image canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.sb-editor__image[data-cursor="text"] canvas {
+  cursor: text;
+}
+.sb-editor__image[data-cursor="default"] canvas {
+  cursor: default;
+}
+.sb-editor__image[data-cursor="grabbing"] canvas {
+  cursor: grabbing;
+}
+.sb-editor__image[data-cursor="nwse-resize"] canvas {
+  cursor: nwse-resize;
+}
+
+.sb-editor select {
+  min-height: 29px;
+  max-width: min(100%, 260px);
+  padding: 3px 6px;
+  border: 1px solid var(--editor-border);
+  border-radius: 4px;
+  background: var(--editor-background);
+  color: var(--editor-text);
+}
+
+.sb-editor select:focus-visible {
+  outline: 2px solid var(--editor-accent);
+  outline-offset: 2px;
+}
+
+.sb-editor input[type="checkbox"] {
+  accent-color: var(--editor-accent);
+}
+
+.sb-editor__crop-mask,
+.sb-editor__selection {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sb-editor__crop-mask {
+  overflow: hidden;
+}
+
+.sb-editor__selection {
+  outline: 2px solid var(--editor-selection);
+  box-shadow: 0 0 0 3px #101118;
+}
+
+.sb-editor__resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  transform: translate(50%, 50%);
+  border: 1px solid var(--editor-background);
+  border-radius: 2px;
+  background: var(--editor-selection);
+}
+
+.sb-editor__crop-rect {
+  position: absolute;
+  border: 1px solid var(--editor-selection);
+  box-shadow: 0 0 0 200vmax #080912b3;
+  background-image:
+    linear-gradient(to right, transparent calc(100% - 1px), #fff7 0),
+    linear-gradient(to bottom, transparent calc(100% - 1px), #fff7 0);
+  background-size: calc((100% + 1px) / 3) calc((100% + 1px) / 3);
+}
+
+.sb-editor__footer {
+  color: var(--editor-muted);
+  font-size: 13px;
+}
+
+.sb-editor__placeholder {
+  margin: 0;
+  padding: 24px 12px;
+}
+
+.sb-editor__error {
+  color: #ffb5c0;
+}

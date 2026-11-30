@@ -1,0 +1,30 @@
+[package]
+name = "shotbeam-platform-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+png = "=0.18.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
+libc = "0.2"
+# PipeWire's v0_3_65 feature enables libspa's VideoTransform accessors.
+pipewire = { version = "=0.10.1", features = ["v0_3_65"] }
+tokio = { version = "1", features = ["rt", "time"] }
+url = "2.5"
+x11rb = { version = "=0.13.2", features = ["image", "randr"] }
+# Match the desktop's zbus major. Use the request handle directly so a timeout
+# can send Request.Close even while a portal dialog is still waiting.
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDirectDisplay", "CGImage"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSString"] }
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "SCError", "SCScreenshotManager", "SCShareableContent", "SCStream", "block2", "objc2-core-graphics"] }
