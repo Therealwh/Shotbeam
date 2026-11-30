@@ -48,5 +48,15 @@ jobs:
           install -d "$fixture/scripts"
           install -m 644 scripts/smoke-wayland.sh scripts/smoke-wayland-ui.py "$fixture/scripts/"
           install -m 755 apps/desktop/src-tauri/target/debug/shotbeam "$fixture/shotbeam"
+          screenshot_dir="$RUNNER_TEMP/shotbeam-interface-screenshots"
+          install -d -o shotbeam-smoke -g shotbeam-smoke -m 755 "$screenshot_dir"
           timeout -k 10 220 runuser -u shotbeam-smoke -- \
+            env SHOTBEAM_UI_SCREENSHOTS="$screenshot_dir" \
             bash "$fixture/scripts/smoke-wayland.sh" --ui "$fixture/shotbeam"
+      - name: Upload screenshots of the isolated test desktop
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shotbeam-interface-screenshots
+          path: ${{ runner.temp }}/shotbeam-interface-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7

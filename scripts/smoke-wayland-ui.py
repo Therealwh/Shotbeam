@@ -202,6 +202,14 @@ def drive(pid):
     expected = []
     previous_rows = []
     chosen_labels = []
+    screenshots = os.environ.get("SHOTBEAM_UI_SCREENSHOTS")
+
+    def screenshot(name):
+        subprocess.run(
+            ["grim", "-o", "HEADLESS-2", Path(screenshots) / f"{name}.png"],
+            check=True,
+            timeout=5,
+        )
 
     def capture_button(enabled=True):
         return accessible_button("Shotbeam", lambda name: name == CAPTURE, enabled=enabled)
@@ -220,6 +228,8 @@ def drive(pid):
             seconds=6,
         )
         chosen_labels.append(button.get_name() if result else "cancel")
+        if screenshots and label == MONITOR:
+            screenshot("wayland-source-picker")
         activate(button)
         wait_for("chooser dismissal", lambda: not any(node["name"] == CHOOSER for node, _ in windows()))
         wait_for("Shotbeam to finish capture", capture_button, seconds=22)
@@ -250,6 +260,11 @@ def drive(pid):
     capture(MONITOR, prefix=True, result=monitor)
     capture("Cancel")
     capture(WINDOW, prefix=True, result=fixture)
+    if screenshots:
+        screenshot("library")
+        activate(wait_for("Settings button", lambda: accessible_button("Shotbeam", lambda name: name == "Settings")))
+        wait_for("open Settings dialog", lambda: accessible_button("Shotbeam", lambda name: name == "Close settings"))
+        screenshot("settings")
     print("Wayland GUI smoke passed: monitor, cancel, and GTK window retry", flush=True)
 
 
