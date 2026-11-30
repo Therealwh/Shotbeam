@@ -18,4 +18,4 @@ Check **Settings → Hotkeys** for a registration conflict. When the desktop ask
 
 ## Which installer should I choose?
 
-The website provides the Windows x64 preview. Follow the [installation guide](INSTALLATION.md) to check its SHA-256 before running the installer.
+Choose the NSIS `.exe` for Windows x64, the `.dmg` for Apple Silicon, or the `.deb` or `.AppImage` for Linux x64. The macOS and Linux packages are experimental. See the [installation guide](INSTALLATION.md) for requirements and checksum instructions.

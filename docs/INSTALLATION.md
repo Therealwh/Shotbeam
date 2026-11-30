@@ -2,8 +2,8 @@
 
 ## Windows x64 preview
 
-1. Download the NSIS installer from the [official download page](https://shotbeam.online/download/).
-2. Check its SHA-256 against the value on the download page. In PowerShell, run `Get-FileHash .\Shotbeam_0.1.0_x64-setup.exe -Algorithm SHA256` from the download folder.
+1. Download `Shotbeam-Setup-0.1.0-preview.1-x64.exe` and `SHA256SUMS.txt` from the [GitHub preview release](https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1).
+2. In PowerShell, run `Get-FileHash .\Shotbeam-Setup-0.1.0-preview.1-x64.exe -Algorithm SHA256` from the download folder. Compare the result with the matching entry in `SHA256SUMS.txt` before running the installer.
 3. Run the installer and launch Shotbeam. The installer targets the current Windows user. The app uses Microsoft Edge WebView2.
 4. Press `Ctrl+Shift+S` for your first capture.
 
@@ -11,8 +11,8 @@ The downloadable preview is unsigned and has been tested on Windows 10 x64. Use 
 
 ## Linux and macOS
 
-Build instructions and current capture requirements are in the [Desktop README](../apps/desktop/README.md) and [platform guide](PLATFORMS.md).
+The GitHub preview includes experimental packages for Apple Silicon macOS 14+ (`.dmg`) and Linux x64 (`.deb` and `.AppImage`, built on Ubuntu 24.04). Download the matching package and `SHA256SUMS.txt` from the [preview release](https://github.com/Therealwh/Shotbeam/releases/tag/v0.1.0-preview.1). Run `shasum -a 256 <filename>` on macOS or `sha256sum <filename>` on Linux and compare the result with the matching entry before opening the package. The macOS package has no Apple notarization. See the [platform guide](PLATFORMS.md) for capture requirements and the [Desktop README](../apps/desktop/README.md) for source builds.
 
 ## Updates
 
-The website preview requires manual installation of updates. Builds with an update channel show its status under **Settings → Updates** and require confirmation before installation. The [GitHub release page](https://github.com/Therealwh/Shotbeam/releases) lists packages as they are published.
+Install preview updates manually from [GitHub Releases](https://github.com/Therealwh/Shotbeam/releases). Builds with an update channel show its status under **Settings → Updates** and require confirmation before installation.
