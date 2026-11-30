@@ -1,0 +1,35 @@
+name: Windows updater smoke
+
+on:
+  push:
+    branches: ['test/windows-updater-smoke']
+    paths:
+      - 'apps/desktop/**'
+      - 'scripts/smoke-windows-updater.py'
+      - 'scripts/smoke-windows-updater.mjs'
+      - '.github/workflows/windows-updater-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  signed-nsis-upgrade:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Update the stable Rust toolchain
+        run: rustup update stable --no-self-update
+      - name: Exercise Shotbeam's signed NSIS update
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: python -I scripts/smoke-windows-updater.py
