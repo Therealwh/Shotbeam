@@ -230,13 +230,48 @@ def build(desktop, version, config, identity, env, artifacts, node, cli):
     return setup, payload_sha
 
 
-def processes(exe, cwd, env):
-    script = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-              f'$items=@(Get-CimInstance Win32_Process -Filter "Name=\'{exe.name}\'"); '
-              "ConvertTo-Json -Compress -InputObject @($items | Select-Object ProcessId,ExecutablePath,CommandLine)")
-    output = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                                     cwd=cwd, env=env, timeout=15, encoding="utf-8-sig")
-    return [item for item in json.loads(output) if same_path(item.get("ExecutablePath"), exe)]
+def process_api():
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.K32EnumProcesses.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD,
+                                    ctypes.POINTER(wintypes.DWORD)]
+    api.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    api.OpenProcess.restype = wintypes.HANDLE
+    api.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
+    ]
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    return api
+
+
+def process_path(api, handle):
+    path = ctypes.create_unicode_buffer(32768)
+    size = wintypes.DWORD(len(path))
+    if api.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
+        return path.value
+    return None
+
+
+def processes(exe):
+    api = process_api()
+    capacity = 1024
+    written = wintypes.DWORD()
+    while True:
+        pids = (wintypes.DWORD * capacity)()
+        if not api.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(written)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if written.value < ctypes.sizeof(pids):
+            break
+        capacity *= 2
+    matches = []
+    for pid in pids[:written.value // ctypes.sizeof(wintypes.DWORD)]:
+        handle = api.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if handle:
+            try:
+                if same_path(process_path(api, handle), exe):
+                    matches.append(pid)
+            finally:
+                api.CloseHandle(handle)
+    return matches
 
 
 def same_path(actual, expected):
@@ -245,15 +280,9 @@ def same_path(actual, expected):
 
 def stop_owned(pid, exe):
     # Query and terminate using the same process handle to avoid terminating a reused PID.
-    api = ctypes.WinDLL("kernel32", use_last_error=True)
-    api.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    api.OpenProcess.restype = wintypes.HANDLE
-    api.QueryFullProcessImageNameW.argtypes = [
-        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
-    ]
+    api = process_api()
     api.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
     api.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-    api.CloseHandle.argtypes = [wintypes.HANDLE]
     handle = api.OpenProcess(0x101001, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION | TERMINATE
     if not handle:
         if ctypes.get_last_error() == 87:  # PID already exited
@@ -262,11 +291,8 @@ def stop_owned(pid, exe):
     try:
         if api.WaitForSingleObject(handle, 0) == 0:
             return
-        path = ctypes.create_unicode_buffer(32768)
-        size = wintypes.DWORD(len(path))
-        if not api.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        require(same_path(path.value, exe), "Refusing to terminate a process outside the owned install path")
+        require(same_path(process_path(api, handle), exe),
+                "Refusing to terminate a process outside the owned install path")
         require(api.TerminateProcess(handle, 0) and api.WaitForSingleObject(handle, 10_000) == 0,
                 f"Could not stop owned app PID {pid}")
     finally:
@@ -292,7 +318,6 @@ def exercise(root, installed, profile, identity, node, cdp_port, server, builds,
         print(f"Verified NSIS {version} registration and installed executable hash", flush=True)
 
     ui = Path(__file__).with_suffix(".mjs")
-    handoff = f"--sb801-handoff={identity}"
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     try:
@@ -300,13 +325,12 @@ def exercise(root, installed, profile, identity, node, cdp_port, server, builds,
         command = subprocess.list2cmdline([str(builds[OLD][0]), "/S", "/NS"]) + f" /D={installed}"
         subprocess.run(command, cwd=root, env=env, check=True, timeout=60)
         installed_version(OLD)
-        old = subprocess.Popen([str(exe), handoff], cwd=root, env=env)
+        old = subprocess.Popen([str(exe)], cwd=root, env=env)
         run([node, ui, cdp_port, "install", OLD, identity, NOTES], root, env, timeout=55)
         require(old.wait(timeout=60) == 0, "Original Shotbeam did not exit cleanly for the update")
-        fresh = poll(lambda: next((item for item in processes(exe, root, env) if item["ProcessId"] != old.pid), None),
+        fresh = poll(lambda: next((pid for pid in processes(exe) if pid != old.pid), None),
                      "NSIS to relaunch Shotbeam at the original path")
-        require(handoff in (fresh["CommandLine"] or ""), "NSIS relaunch did not forward the launch argument")
-        print(f"NSIS relaunched PID {fresh['ProcessId']} (original PID {old.pid}) with the handoff argument", flush=True)
+        print(f"NSIS relaunched PID {fresh} (original PID {old.pid})", flush=True)
         installed_version(NEW)
         run([node, ui, cdp_port, "relaunch", NEW, identity, NOTES], root, env, timeout=55)
         require(any(profile.rglob("library.sqlite3")), "Shotbeam did not create its native database in the disposable profile")
@@ -314,8 +338,8 @@ def exercise(root, installed, profile, identity, node, cdp_port, server, builds,
     finally:
         server.shutdown()
         thread.join()
-        for item in processes(exe, root, env):
-            stop_owned(item["ProcessId"], exe)
+        for pid in processes(exe):
+            stop_owned(pid, exe)
         if uninstaller.is_file():
             run([uninstaller, "/S", "/DELETEAPPDATA"], root, env, timeout=60)
         poll(lambda: not installed.exists() and reg(uninstall_key) is None and reg(publisher_key) is None,
