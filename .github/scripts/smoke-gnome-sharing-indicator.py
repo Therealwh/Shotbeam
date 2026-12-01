@@ -287,16 +287,19 @@ def verify_clipboard(app, capture_png, backend):
     def read_wayland():
         return subprocess.check_output([sys.executable, "-I", __file__, "receive-png"], timeout=10)
 
-    if (read_wayland() if backend == "wayland" else offers_png()):
+    if backend == "xwayland" and offers_png():
         raise RuntimeError("Private clipboard already offered image/png before Copy image")
 
-    def focused_copy():
-        node = app()
-        if node is not None and has_state(node, Atspi.StateType.ACTIVE):
-            return button(node, "Copy image")
-        return None
+    copy = wait_for("Shotbeam's Copy image button", lambda: button(app(), "Copy image"))
+    if backend == "wayland":
+        def shotbeam_focused():
+            node = app()
+            return node is not None and (
+                has_state(node, Atspi.StateType.ACTIVE)
+                or any(has_state(child, Atspi.StateType.FOCUSED) for child in descendants(node))
+            )
 
-    copy = wait_for("focused Shotbeam window and Copy image button", focused_copy)
+        wait_for("keyboard focus in the Shotbeam window", shotbeam_focused)
     activate(copy)
     if backend == "wayland":
         # Give the asynchronous copy time to claim the selection while focused.

@@ -35,6 +35,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: rustup update stable --no-self-update
       - name: Build Shotbeam with its bundled frontend
+        id: build
         working-directory: apps/desktop
         run: |
           npm ci
@@ -45,6 +46,7 @@ jobs:
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
             "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-sharing-indicator" xwayland
       - name: Verify the native clipboard without Xwayland
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 4
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
