@@ -1,0 +1,78 @@
+name: Windows hosted capture probe
+
+on:
+  push:
+    branches: [test/windows-capture-hosted]
+    paths: ['.github/workflows/windows-capture-hosted.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Check runner OS, session and displays
+        shell: powershell
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') {
+            throw 'This probe requires a GitHub-hosted Windows x64 runner.'
+          }
+          Get-CimInstance Win32_OperatingSystem |
+            Format-List Caption, Version, BuildNumber, ProductType
+          Get-CimInstance Win32_VideoController |
+            Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
+          $session = (Get-Process -Id $PID).SessionId
+          $dwmSessions = (Get-Process dwm -ErrorAction SilentlyContinue).SessionId -join ', '
+          Write-Host "Probe process session: $session; DWM sessions: $dwmSessions; UserInteractive: $([Environment]::UserInteractive)"
+          Add-Type -AssemblyName System.Windows.Forms
+          $screens = [System.Windows.Forms.Screen]::AllScreens
+          Write-Host "Display count: $($screens.Count)"
+          $screens | Format-List DeviceName, Primary, Bounds, BitsPerPixel
+          try {
+            $wgc = [Windows.Graphics.Capture.GraphicsCaptureSession, Windows.Graphics.Capture, ContentType=WindowsRuntime]
+            Write-Host "WinRT GraphicsCaptureSession.IsSupported(): $($wgc::IsSupported())"
+          } catch {
+            Write-Host "WinRT GraphicsCaptureSession probe failed: $($_.Exception.Message)"
+          }
+      - name: Build only the capture-core test executable
+        run: cargo +stable test --locked --manifest-path apps/desktop/src-tauri/capture-core/Cargo.toml --no-run
+      - name: Capture known pixels with Windows Graphics Capture
+        id: wgc
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $output = cargo +stable test --locked --manifest-path apps/desktop/src-tauri/capture-core/Cargo.toml tests::native_capture::native_primary_monitor_capture_recovers_after_timeout -- --ignored --exact --nocapture
+          $output
+          if ($LASTEXITCODE -ne 0 -or -not ($output -match '^test result: ok\. 1 passed;')) {
+            throw 'The WGC pixel test did not pass.'
+          }
+      - name: Capture known pixels with DXGI Desktop Duplication
+        id: dxgi
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $output = cargo +stable test --locked --manifest-path apps/desktop/src-tauri/capture-core/Cargo.toml tests::native_capture::native_desktop_duplication_captures_exact_synthetic_colors -- --ignored --exact --nocapture
+          $output
+          if ($LASTEXITCODE -ne 0 -or -not ($output -match '^test result: ok\. 1 passed;')) {
+            throw 'The DXGI pixel test did not pass.'
+          }
+      - name: Report capture acceptance
+        shell: pwsh
+        env:
+          WGC_RESULT: ${{ steps.wgc.outcome }}
+          DXGI_RESULT: ${{ steps.dxgi.outcome }}
+        run: |
+          @"
+          | Backend | Exact synthetic pixel test |
+          | --- | --- |
+          | Windows Graphics Capture | $env:WGC_RESULT |
+          | DXGI Desktop Duplication | $env:DXGI_RESULT |
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ($env:WGC_RESULT -ne 'success' -and $env:DXGI_RESULT -ne 'success') {
+            throw 'Neither backend verified a synthetic screenshot.'
+          }
