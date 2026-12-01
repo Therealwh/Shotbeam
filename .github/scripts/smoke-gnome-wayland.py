@@ -264,10 +264,14 @@ def check_capture(control, capture, chooser, observed_indicator, profile, logs,
             native_dialog = chooser()
             if selected_monitor(native_dialog, label) is None:
                 return None
-            share = button(native_dialog, "Share")
-            if share is not None and has_state(share, Atspi.StateType.SHOWING):
-                return share
-            return None
+            # GTK4 exposes SENSITIVE here; Shotbeam's WebKit control uses ENABLED.
+            buttons = [node for node in descendants(native_dialog)
+                       if node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_name() == "Share"
+                       and has_state(node, Atspi.StateType.SENSITIVE)
+                       and has_state(node, Atspi.StateType.SHOWING)]
+            if len(buttons) > 1:
+                raise RuntimeError("Multiple actionable Share buttons in the native chooser")
+            return buttons[0] if buttons else None
 
         share = wait_for("pressed virtual monitor toggle and visible enabled Share", share_if_verified)
         if (virtual_monitor(shell_pid) != (connector, label) or window(fixture_pid, FIXTURE) is None
