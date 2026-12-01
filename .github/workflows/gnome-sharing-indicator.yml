@@ -36,8 +36,7 @@ jobs:
           curl -fsSL --retry 2 -o "$package_dir/shotbeam.deb"             https://github.com/Therealwh/Shotbeam/releases/download/v0.1.0-preview.1/Shotbeam-0.1.0-preview.1-amd64.deb
           dpkg-deb --extract "$package_dir/shotbeam.deb" "$package_dir/unpacked"
           for entry in "$package_dir/unpacked/usr/share/applications/"*.desktop; do
-            printf 'Released desktop entry: %s
-' "${entry##*/}"
+            printf 'Released desktop entry: %s\n' "${entry##*/}"
             grep -E '^(Name|Exec|DBusActivatable)=' "$entry"
           done
       - uses: actions/setup-node@v5
