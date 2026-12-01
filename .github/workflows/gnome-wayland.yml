@@ -22,7 +22,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gnome-shell gnome-settings-daemon xdg-desktop-portal-gnome \
-            pipewire pipewire-bin wireplumber dbus at-spi2-core gir1.2-atspi-2.0 python3-gi \
+            pipewire pipewire-bin wireplumber dbus fuse3 at-spi2-core gir1.2-atspi-2.0 python3-gi \
             libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libdbus-1-dev \
             libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
           dpkg-query -W gnome-shell xdg-desktop-portal xdg-desktop-portal-gnome pipewire

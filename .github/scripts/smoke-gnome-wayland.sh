@@ -23,7 +23,12 @@ cleanup() {
             tail -n 35 "$log" >&2
         done
     fi
-    rm -rf -- "$work"
+    # The Documents portal is D-Bus activated and can outlive these children.
+    local documents="$work/runtime/doc"
+    if mountpoint -q -- "$documents"; then
+        fusermount3 -uz -- "$documents" || status=1
+    fi
+    rm -rf -- "$work" || status=1
     exit "$status"
 }
 trap cleanup EXIT
