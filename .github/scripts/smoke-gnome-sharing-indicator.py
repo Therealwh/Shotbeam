@@ -50,6 +50,7 @@ def fixture():
         return GLib.SOURCE_CONTINUE
 
     window = Gtk.Window(title=FIXTURE, decorated=False)
+    window.set_keep_above(True)
     area = Gtk.DrawingArea()
     area.set_size_request(256, 160)
     area.connect("draw", draw)
@@ -210,6 +211,7 @@ def verify_png(profile, logs):
     with Image.open(path, formats=["PNG"]) as image:
         pixels = [image.getpixel(point) for point in points]
     if pixels != COLORS:
+        shutil.copyfile(path, logs / "unexpected-fixture.png")
         raise RuntimeError(f"Wrong fixture pixels: {pixels!r}, expected {COLORS!r}")
     shutil.copyfile(path, logs / "verified-fixture.png")
     print(f"Saved PNG verified: {width}×{height}, RGB/sRGB and all four fixture pixels {pixels}", flush=True)

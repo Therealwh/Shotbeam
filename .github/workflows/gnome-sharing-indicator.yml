@@ -51,3 +51,4 @@ jobs:
           path: |
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/*.log
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/verified-fixture.png
+            ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/unexpected-fixture.png
