@@ -1,0 +1,32 @@
+diff --git a/apps/desktop/src-tauri/platform-core/src/linux/pipewire_frame.rs b/apps/desktop/src-tauri/platform-core/src/linux/pipewire_frame.rs
+index 8383aad..23b2260 100644
+--- a/apps/desktop/src-tauri/platform-core/src/linux/pipewire_frame.rs
++++ b/apps/desktop/src-tauri/platform-core/src/linux/pipewire_frame.rs
+@@ -420,7 +420,26 @@ fn validate_color(object: &PodObject) -> Result<(), CaptureError> {
+             SPA_VIDEO_COLOR_PRIMARIES_BT709,
+         ),
+     ] {
+-        if id_property(object, key)?.is_some_and(|value| value != unknown && value != srgb) {
++        if let Some(value) = id_property(object, key)?
++            && value != unknown
++            && value != srgb
++        {
++            if std::env::var_os("SHOTBEAM_CI_TRACE_PIPEWIRE_COLOR").is_some() {
++                eprintln!(
++                    "Rejected negotiated PipeWire color: {key:?}={value}, expected {srgb} or unknown ({unknown}); SPA_VIDEO_TRANSFER_GAMMA22={SPA_VIDEO_TRANSFER_GAMMA22}"
++                );
++                for field in [
++                    Format::VideoColorRange,
++                    Format::VideoColorMatrix,
++                    Format::VideoTransferFunction,
++                    Format::VideoColorPrimaries,
++                ] {
++                    match id_property(object, field) {
++                        Ok(value) => eprintln!("Negotiated PipeWire color {field:?}: {value:?}"),
++                        Err(error) => eprintln!("Negotiated PipeWire color {field:?}: {error}"),
++                    }
++                }
++            }
+             return Err(CaptureError::UnsupportedImage(COLOR));
+         }
+     }

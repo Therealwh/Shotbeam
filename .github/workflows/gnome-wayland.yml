@@ -36,10 +36,13 @@ jobs:
       - name: Build Shotbeam with its bundled frontend
         working-directory: apps/desktop
         run: |
+          git -C "$GITHUB_WORKSPACE" apply .github/scripts/gnome-pipewire-color-diagnostic.patch
           npm ci
           npm run tauri -- build --debug --no-bundle -- --locked
       - name: Share the private synthetic monitor and observe GNOME Shell
         timeout-minutes: 4
+        env:
+          SHOTBEAM_CI_TRACE_PIPEWIRE_COLOR: '1'
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-wayland.sh \
             "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome"
