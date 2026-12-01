@@ -1,14 +1,14 @@
-name: GNOME Wayland chooser timeout
+name: GNOME 50 Wayland sharing indicator
 
 on:
   push:
-    branches: [test/gnome-wayland]
+    branches: [test/gnome-sharing-indicator]
 
 permissions:
   contents: read
 
 jobs:
-  chooser-timeout:
+  sharing-indicator:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -23,6 +23,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             gnome-shell gnome-settings-daemon xdg-desktop-portal-gnome \
             pipewire pipewire-bin wireplumber dbus fuse3 at-spi2-core gir1.2-atspi-2.0 python3-gi \
+            gir1.2-gtk-3.0 python3-gi-cairo python3-pil \
             libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libdbus-1-dev \
             libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
           dpkg-query -W gnome-shell xdg-desktop-portal xdg-desktop-portal-gnome pipewire
@@ -37,7 +38,7 @@ jobs:
         run: |
           npm ci
           npm run tauri -- build --debug --no-bundle -- --locked
-      - name: Leave GNOME's native chooser open through Shotbeam's deadline
+      - name: Share the synthetic GTK window and observe GNOME Shell
         timeout-minutes: 4
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-wayland.sh \
@@ -45,5 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gnome-wayland-diagnostics
-          path: ${{ runner.temp }}/shotbeam-gnome/*.log
+          name: gnome-sharing-indicator-evidence
+          path: |
+            ${{ runner.temp }}/shotbeam-gnome/*.log
+            ${{ runner.temp }}/shotbeam-gnome/verified-fixture.png

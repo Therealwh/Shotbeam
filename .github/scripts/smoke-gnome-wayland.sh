@@ -66,8 +66,22 @@ wait_for PipeWire pipewire_ready
 wireplumber > "$logs/wireplumber.log" 2>&1 &
 pids+=("$!")
 
+# Start the private accessibility bus before Shell loads its ATK bridge.
+dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
+    XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GDK_BACKEND NO_AT_BRIDGE GTK_A11Y
+reply=$(gdbus call --session --timeout 5 --dest org.a11y.Bus \
+    --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress)
+address=${reply#*\'}
+export AT_SPI_BUS_ADDRESS=${address%%\'*}
+[[ $AT_SPI_BUS_ADDRESS == unix:* ]]
+[[ $(gnome-shell --version) =~ ^GNOME\ Shell\ 50([.]|$) ]]
+dbus-update-activation-environment AT_SPI_BUS_ADDRESS
+gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
+
 gnome-shell --wayland --headless --no-x11 --virtual-monitor 1280x900 > "$logs/gnome-shell.log" 2>&1 &
-pids+=("$!")
+shell_pid=$!
+pids+=("$shell_pid")
 wayland_socket() {
     local socket
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
@@ -81,17 +95,7 @@ wayland_socket() {
 wait_for 'GNOME Wayland socket' wayland_socket
 wait_for 'Mutter ScreenCast service' bus_name org.gnome.Mutter.ScreenCast
 
-# Share the compositor and accessibility buses with activated GTK applications.
-dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
-    XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY GDK_BACKEND NO_AT_BRIDGE GTK_A11Y
-reply=$(gdbus call --session --timeout 5 --dest org.a11y.Bus \
-    --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress)
-address=${reply#*\'}
-export AT_SPI_BUS_ADDRESS=${address%%\'*}
-[[ $AT_SPI_BUS_ADDRESS == unix:* ]]
-dbus-update-activation-environment AT_SPI_BUS_ADDRESS
-gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
-    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
+dbus-update-activation-environment WAYLAND_DISPLAY
 
 /usr/libexec/xdg-desktop-portal-gnome --verbose > "$logs/gnome-portal.log" 2>&1 &
 portal_pid=$!
@@ -112,18 +116,29 @@ screencast_ready() {
         --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get \
         org.freedesktop.portal.ScreenCast AvailableSourceTypes 2> "$logs/portal-probe.log") || return
     printf '%s\n' "$sources" > "$logs/portal-probe.log"
-    [[ $sources =~ $pattern ]] && (( (10#${BASH_REMATCH[1]} & 1) == 1 ))
+    [[ $sources =~ $pattern ]] && (( (10#${BASH_REMATCH[1]} & 2) == 2 ))
 }
-wait_for 'GNOME ScreenCast monitor support' screencast_ready
-printf 'GNOME Shell, native portal, and PipeWire are ready\n'
+wait_for 'GNOME ScreenCast support' screencast_ready
+bus_pid() {
+    gdbus call --session --timeout 5 --dest org.freedesktop.DBus \
+        --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.GetConnectionUnixProcessID "$1"
+}
+[[ $(bus_pid org.gnome.Mutter.ScreenCast) == "(uint32 $shell_pid,)" ]]
+[[ $(bus_pid org.freedesktop.impl.portal.desktop.gnome) == "(uint32 $portal_pid,)" ]]
+printf 'Private GNOME 50 Wayland session ready (Shell PID %s, portal PID %s)\n' "$shell_pid" "$portal_pid"
 
 dbus-monitor --session \
-    "type='method_call',interface='org.freedesktop.portal.Request',member='Close'" \
-    "type='method_call',interface='org.freedesktop.portal.Session',member='Close'" \
-    > "$logs/portal-close.log" 2>&1 &
+    "interface='org.freedesktop.portal.ScreenCast'" \
+    "interface='org.freedesktop.portal.Request',member='Response'" \
+    "interface='org.freedesktop.portal.Session',member='Close'" \
+    "interface='org.gnome.Mutter.ScreenCast.Session'" \
+    > "$logs/portal-trace.log" 2>&1 &
 pids+=("$!")
+driver="$(dirname -- "${BASH_SOURCE[0]}")/smoke-gnome-wayland.py"
+/usr/bin/python3 -I "$driver" fixture > "$logs/fixture.log" 2>&1 &
+fixture_pid=$!
+pids+=("$fixture_pid")
 "$app" > "$logs/shotbeam.log" 2>&1 &
 app_pid=$!
 pids+=("$app_pid")
-/usr/bin/python3 -I "$(dirname -- "${BASH_SOURCE[0]}")/smoke-gnome-wayland.py" \
-    "$app_pid" "$portal_pid" "$logs/portal-close.log"
+/usr/bin/python3 -I "$driver" "$app_pid" "$portal_pid" "$shell_pid" "$fixture_pid" "$logs"
