@@ -20,6 +20,10 @@ cleanup() {
     done
     wait || true
     if ((status)); then
+        if [[ -f $logs/shotbeam.log ]]; then
+            grep -E 'wl_seat.*capabilities|wl_keyboard.*(enter|leave|key\()|wl_data_(device|source).*(set_selection|offer|cancelled)' \
+                "$logs/shotbeam.log" | tail -n 40 >&2 || true
+        fi
         for log in "$logs"/*.log; do
             [[ -f $log ]] || continue
             printf '\n%s\n' "${log##*/}" >&2
@@ -149,7 +153,7 @@ dbus-monitor --session \
     > "$logs/portal-trace.log" 2>&1 &
 pids+=("$!")
 driver="$(dirname -- "${BASH_SOURCE[0]}")/smoke-gnome-sharing-indicator.py"
-"$app" > "$logs/shotbeam.log" 2>&1 &
+WAYLAND_DEBUG=client "$app" > "$logs/shotbeam.log" 2>&1 &
 app_pid=$!
 pids+=("$app_pid")
 /usr/bin/python3 -I "$driver" "$app_pid" "$portal_pid" "$shell_pid" "$logs" "$clipboard"

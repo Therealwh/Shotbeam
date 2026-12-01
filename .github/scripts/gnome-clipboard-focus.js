@@ -31,11 +31,16 @@ export function init() {
             const png = (selection.get_mimetypes(Meta.SelectionType.CLIPBOARD) ?? []).includes('image/png');
             const windows = global.get_window_actors().map(actor => actor.meta_window);
             const window = windows.find(candidate => candidate.get_pid() === pid && candidate.get_title() === title);
-            if (window && global.display.get_focus_window() !== window)
+            if (window && (global.display.get_focus_window() !== window || Main.overview.visible))
                 Main.activateWindow(window, global.display.get_current_time_roundtrip());
             const focus = global.display.get_focus_window();
+            const focused = Boolean(window && focus === window && !Main.overview.visible);
+            if (focused) {
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
+            }
             GLib.file_set_contents(response, JSON.stringify({
-                focused: Boolean(window && focus === window),
+                focused,
                 focus: focus?.get_title(),
                 overview: Main.overview.visible,
                 windows: windows.map(candidate => [candidate.get_pid(), candidate.get_title()]),
