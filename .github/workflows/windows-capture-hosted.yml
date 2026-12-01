@@ -51,6 +51,39 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not ($output -match '^test result: ok\. 1 passed;')) {
             throw 'The WGC pixel test did not pass.'
           }
+      - name: Check WGC capture without timeout recovery
+        id: wgc_alternate
+        if: steps.wgc.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $output = cargo +stable test --locked --manifest-path apps/desktop/src-tauri/capture-core/Cargo.toml tests::native_capture::native_wgc_named_and_all_monitors_on_single_display -- --ignored --exact --nocapture
+          $output
+          if ($LASTEXITCODE -ne 0 -or -not ($output -match '^test result: ok\. 1 passed;')) {
+            throw 'The alternate WGC pixel test did not pass.'
+          }
+      - name: Read Windows application fault details for capture-core
+        if: steps.wgc.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $events = Get-WinEvent -FilterHashtable @{
+            LogName = 'Application'; Id = 1000; StartTime = (Get-Date).AddMinutes(-5)
+          } -ErrorAction SilentlyContinue
+          $faults = foreach ($event in $events) {
+            $fields = @{}
+            foreach ($field in ([xml]$event.ToXml()).Event.EventData.Data) {
+              $fields[$field.Name] = $field.'#text'
+            }
+            if ($fields.AppName -like 'shotbeam_capture_core-*.exe') {
+              [pscustomobject]@{
+                FaultingModule = $fields.ModuleName
+                ExceptionCode = $fields.ExceptionCode
+                FaultingOffset = $fields.FaultingOffset
+              }
+            }
+          }
+          if ($faults) { $faults | Format-List } else { Write-Host 'No matching Windows application fault event was available.' }
       - name: Capture known pixels with DXGI Desktop Duplication
         id: dxgi
         continue-on-error: true
@@ -65,14 +98,16 @@ jobs:
         shell: pwsh
         env:
           WGC_RESULT: ${{ steps.wgc.outcome }}
+          WGC_ALTERNATE_RESULT: ${{ steps.wgc_alternate.outcome }}
           DXGI_RESULT: ${{ steps.dxgi.outcome }}
         run: |
           @"
           | Backend | Exact synthetic pixel test |
           | --- | --- |
-          | Windows Graphics Capture | $env:WGC_RESULT |
+          | Windows Graphics Capture (primary, timeout recovery) | $env:WGC_RESULT |
+          | Windows Graphics Capture (named and all monitors) | $env:WGC_ALTERNATE_RESULT |
           | DXGI Desktop Duplication | $env:DXGI_RESULT |
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          if ($env:WGC_RESULT -ne 'success' -and $env:DXGI_RESULT -ne 'success') {
+          if ('success' -notin @($env:WGC_RESULT, $env:WGC_ALTERNATE_RESULT, $env:DXGI_RESULT)) {
             throw 'Neither backend verified a synthetic screenshot.'
           }
