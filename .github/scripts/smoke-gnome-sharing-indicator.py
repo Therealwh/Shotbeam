@@ -317,9 +317,13 @@ def verify_clipboard(app, app_pid, capture_png, backend):
                     receiver.kill()
 
     copy = wait_for("Shotbeam's Copy image button", lambda: button(app(), "Copy image"))
-    state = wait_for("focus in Shotbeam's main window", lambda: (
-        current if (current := shell_clipboard_state(app_pid, "Shotbeam"))["focused"] else None
-    ))
+    try:
+        state = wait_for("focus in Shotbeam's main window", lambda: (
+            current if (current := shell_clipboard_state(app_pid, "Shotbeam"))["focused"] else None
+        ))
+    except RuntimeError:
+        print(f"Shell window state for Shotbeam PID {app_pid}: {shell_clipboard_state()}", flush=True)
+        raise
     if state["png"]:
         raise RuntimeError("Private clipboard already offered image/png before Copy image")
     activate(copy)

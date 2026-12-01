@@ -29,20 +29,19 @@ export function init() {
             const { pid, title } = JSON.parse(decoder.decode(bytes));
             const selection = global.display.get_selection();
             const png = (selection.get_mimetypes(Meta.SelectionType.CLIPBOARD) ?? []).includes('image/png');
-            let focused = false;
-            if (pid !== undefined) {
-                const windows = global.get_window_actors()
-                    .filter(actor => actor.mapped)
-                    .map(actor => actor.meta_window)
-                    .filter(window => window.get_pid() === pid && window.get_title() === title);
-                if (windows.length === 1) {
-                    const [window] = windows;
-                    if (global.display.get_focus_window() !== window || Main.overview.visible)
-                        Main.activateWindow(window, global.display.get_current_time_roundtrip());
-                    focused = global.display.get_focus_window() === window && !Main.overview.visible;
-                }
-            }
-            GLib.file_set_contents(response, JSON.stringify({ focused, png, keyboard: keyboard !== null }));
+            const windows = global.get_window_actors().map(actor => actor.meta_window);
+            const window = windows.find(candidate => candidate.get_pid() === pid && candidate.get_title() === title);
+            if (window && global.display.get_focus_window() !== window)
+                Main.activateWindow(window, global.display.get_current_time_roundtrip());
+            const focus = global.display.get_focus_window();
+            GLib.file_set_contents(response, JSON.stringify({
+                focused: Boolean(window && focus === window),
+                focus: focus?.get_title(),
+                overview: Main.overview.visible,
+                windows: windows.map(candidate => [candidate.get_pid(), candidate.get_title()]),
+                png,
+                keyboard: keyboard !== null,
+            }));
         } catch (error) {
             GLib.file_set_contents(response, JSON.stringify({ error: String(error) }));
         }
