@@ -2,6 +2,7 @@
 """Exercise a one-shot capture and GNOME's native consent and sharing UI."""
 
 from contextlib import closing
+from io import BytesIO
 import os
 from pathlib import Path
 import re
@@ -234,6 +235,39 @@ def verify_png(profile, logs):
         raise RuntimeError(f"Wrong fixture pixels: {pixels!r}, expected {COLORS!r}. Block bounds: {boxes!r}")
     shutil.copyfile(path, logs / "verified-fixture.png")
     print(f"Saved PNG verified: {width}×{height}, RGB/sRGB and all four fixture pixels {pixels}", flush=True)
+    return path
+
+
+def verify_clipboard(app, capture_png):
+    from PIL import Image
+
+    def read_selection(target):
+        return subprocess.run(
+            ["xclip", "-selection", "clipboard", "-out", "-target", target],
+            capture_output=True, timeout=3,
+        )
+
+    def offers_png():
+        targets = read_selection("TARGETS")
+        return targets.returncode == 0 and b"image/png" in targets.stdout.splitlines()
+
+    # The private library has exactly one capture, and Copy image is only
+    # present once Shotbeam displays its preview.
+    copy = wait_for("Shotbeam's Copy image button", lambda: button(app(), "Copy image"))
+    if offers_png():
+        raise RuntimeError("Private clipboard already offered image/png before Copy image")
+    activate(copy)
+    wait_for("Copy image to offer image/png on the private clipboard", offers_png)
+    png = read_selection("image/png")
+    if png.returncode != 0:
+        raise RuntimeError(f"Clipboard image/png read failed: {png.stderr.decode(errors='replace').strip()}")
+    with (Image.open(BytesIO(png.stdout), formats=["PNG"]) as actual,
+          Image.open(capture_png, formats=["PNG"]) as expected):
+        if actual.size != expected.size:
+            raise RuntimeError(f"Clipboard PNG size {actual.size} differs from capture {expected.size}")
+        if actual.convert("RGBA").tobytes() != expected.convert("RGBA").tobytes():
+            raise RuntimeError("Clipboard PNG pixels differ from the verified synthetic capture")
+    print(f"Clipboard PNG verified after Copy image: {SIZE[0]}x{SIZE[1]}, all RGBA pixels match", flush=True)
 
 
 def drive(app_pid, portal_pid, shell_pid, logs):
@@ -254,14 +288,14 @@ def drive(app_pid, portal_pid, shell_pid, logs):
                                    stdout=fixture_log, stderr=subprocess.STDOUT)
         try:
             check_capture(control, capture, chooser, observed_indicator, profile, logs,
-                          shell_pid, portal_pid, process.pid, connector, label)
+                          shell_pid, portal_pid, process.pid, connector, label, app)
         finally:
             process.terminate()
             process.wait(timeout=5)
 
 
 def check_capture(control, capture, chooser, observed_indicator, profile, logs,
-                  shell_pid, portal_pid, fixture_pid, connector, label):
+                  shell_pid, portal_pid, fixture_pid, connector, label, app):
     def fixture_ready():
         node = window(fixture_pid, FIXTURE)
         if node is not None:
@@ -323,9 +357,10 @@ def check_capture(control, capture, chooser, observed_indicator, profile, logs,
 
     wait_for("native chooser to close", lambda: chooser() is None)
     wait_for("Shotbeam capture control to re-enable", capture, 65)
-    verify_png(profile, logs)
+    capture_png = verify_png(profile, logs)
     if not indicator_ok:
         raise RuntimeError("Fixture saved, but the full Shell indicator transition was not observed")
+    verify_clipboard(app, capture_png)
 
 
 if __name__ == "__main__":

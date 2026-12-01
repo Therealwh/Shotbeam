@@ -41,7 +41,7 @@ export XDG_RUNTIME_DIR="$work/runtime" XDG_CONFIG_HOME="$work/config"
 export XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data"
 export GDK_BACKEND=wayland GSETTINGS_BACKEND=memory NO_AT_BRIDGE=0 GTK_A11Y=atspi
 export LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR AT_SPI_BUS_ADDRESS
+unset DISPLAY XAUTHORITY WAYLAND_DISPLAY WAYLAND_SOCKET PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR AT_SPI_BUS_ADDRESS
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 
 wait_for() {
@@ -82,11 +82,21 @@ dbus-update-activation-environment AT_SPI_BUS_ADDRESS
 gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 
-gnome-shell --wayland --headless --no-x11 --wayland-display "$WAYLAND_DISPLAY" \
+# Shotbeam's current Linux image clipboard backend uses X11. Let this Shell
+# start its own Xwayland while GTK and ScreenCast continue to use Wayland.
+gnome-shell --wayland --headless --wayland-display "$WAYLAND_DISPLAY" \
     --virtual-monitor 1280x900 > "$logs/gnome-shell.log" 2>&1 &
 shell_pid=$!
 pids+=("$shell_pid")
 wait_for 'private GNOME Wayland socket' test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+private_xwayland_ready() {
+    local display pattern='Using public X11 display (:[0-9]+),'
+    local -a auth_files=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)
+    display=$(<"$logs/gnome-shell.log")
+    [[ $display =~ $pattern && ${#auth_files[@]} == 1 && -f ${auth_files[0]} ]] || return 1
+    export DISPLAY="${BASH_REMATCH[1]}" XAUTHORITY="${auth_files[0]}"
+}
+wait_for 'private Mutter Xwayland display and authorization' private_xwayland_ready
 wait_for 'Mutter ScreenCast service' bus_name org.gnome.Mutter.ScreenCast
 backend_screencast_ready() {
     gdbus call --session --timeout 1 --dest org.freedesktop.impl.portal.desktop.gnome \
