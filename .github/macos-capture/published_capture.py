@@ -71,7 +71,7 @@ def run(work, executable):
         [(image_id, width, height, byte_len)] = rows
         if str(uuid.UUID(image_id)) != image_id:
             raise RuntimeError("Unexpected capture ID")
-        image = storage / "images" / f"{image_id}.png"
+        image = storage / "images" / f"capture-{image_id}.png"
         if image.stat().st_size != byte_len:
             raise RuntimeError("Saved image size does not match SQLite")
         print(f"Published Shotbeam saved one capture: {width}x{height}, {byte_len} bytes.", flush=True)
