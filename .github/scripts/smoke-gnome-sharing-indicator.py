@@ -190,6 +190,15 @@ def library_rows(profile):
         return conn.execute("SELECT id, width, height, byte_len FROM captures").fetchall()
 
 
+def color_box(image, color):
+    from PIL import Image, ImageChops
+
+    target = Image.new("RGB", image.size, color)
+    red, green, blue = ImageChops.difference(image, target).split()
+    difference = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    return difference.point([255] + [0] * 255).getbbox()
+
+
 def verify_png(profile, logs):
     from PIL import Image
 
@@ -207,12 +216,22 @@ def verify_png(profile, logs):
         if image.mode != "RGB" or image.size != SIZE or "srgb" not in image.info:
             raise RuntimeError(f"Unexpected PNG metadata: {image.mode}, {image.size}, {image.info.keys()}")
         image.verify()
-    points = [(x, y) for y in (height // 8, 7 * height // 8) for x in (width // 8, 7 * width // 8)]
+    # The portal can change window placement when it opens its chooser.
+    # Locate the three bright fixture blocks in the saved monitor image.
     with Image.open(path, formats=["PNG"]) as image:
-        pixels = [image.getpixel(point) for point in points]
+        boxes = [color_box(image, color) for color in COLORS[:3]]
+        pixels = []
+        if all(box is not None for box in boxes):
+            yellow, cyan, magenta = boxes
+            left = (yellow[0] + yellow[2]) // 2
+            right = (cyan[0] + cyan[2]) // 2
+            top = (yellow[1] + yellow[3]) // 2
+            bottom = (magenta[1] + magenta[3]) // 2
+            if right - left >= 100 and bottom - top >= 40:
+                pixels = [image.getpixel((x, y)) for y in (top, bottom) for x in (left, right)]
     if pixels != COLORS:
         shutil.copyfile(path, logs / "unexpected-fixture.png")
-        raise RuntimeError(f"Wrong fixture pixels: {pixels!r}, expected {COLORS!r}")
+        raise RuntimeError(f"Wrong fixture pixels: {pixels!r}, expected {COLORS!r}. Block bounds: {boxes!r}")
     shutil.copyfile(path, logs / "verified-fixture.png")
     print(f"Saved PNG verified: {width}×{height}, RGB/sRGB and all four fixture pixels {pixels}", flush=True)
 
