@@ -150,8 +150,9 @@ driver="$(dirname -- "${BASH_SOURCE[0]}")/smoke-gnome-sharing-indicator.py"
 if [[ ${SHOTBEAM_GNOME_CASE:-} == shortcuts ]]; then
     # The stock portal resolves host app identity from a desktop entry and app scope.
     # Contact the runner's user manager only to place this process in that scope.
-    runner_bus="unix:path=/run/user/$EUID/bus"
-    test -S "/run/user/$EUID/bus"
+    runner_runtime="/run/user/$EUID"
+    runner_bus="unix:path=$runner_runtime/bus"
+    test -S "$runner_runtime/systemd/private"
     mkdir -p "$XDG_DATA_HOME/applications"
     printf '[Desktop Entry]
 Type=Application
@@ -159,7 +160,7 @@ Name=Shotbeam
 Exec="%s"
 ' "$app"         > "$XDG_DATA_HOME/applications/app.shotbeam.desktop.desktop"
     scope=app-shotbeam-app.shotbeam.desktop-$$.scope
-    DBUS_SESSION_BUS_ADDRESS="$runner_bus" systemd-run --user --scope --unit="$scope" --         env DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"         bash -c 'printf "%s
+    XDG_RUNTIME_DIR="$runner_runtime" DBUS_SESSION_BUS_ADDRESS="$runner_bus" systemd-run --user --scope --unit="$scope" --         env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"         bash -c 'printf "%s
 " "$$" > "$1"; exec "$2"' shotbeam "$work/app.pid" "$app"         > "$logs/shotbeam.log" 2>&1 &
     pids+=("$!")
     wait_for 'Shotbeam process in a desktop app scope' test -s "$work/app.pid"
