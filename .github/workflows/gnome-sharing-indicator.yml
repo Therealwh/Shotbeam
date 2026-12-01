@@ -11,7 +11,7 @@ permissions:
 jobs:
   sharing-indicator:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,8 +20,9 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo perl -pi -e 's{https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu}{https://archive.ubuntu.com/ubuntu}g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
             gnome-shell gnome-settings-daemon xdg-desktop-portal-gnome \
             pipewire pipewire-bin wireplumber dbus fuse3 at-spi2-core gir1.2-atspi-2.0 python3-gi \
             gir1.2-gtk-3.0 python3-gi-cairo python3-pil xwayland xclip \
