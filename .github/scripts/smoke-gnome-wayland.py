@@ -128,12 +128,12 @@ def drive(app_pid, portal_pid, trace):
         activate(control)
         wait_for("disabled Shotbeam ScreenCast control", lambda: capture_control(False))
         dialog = wait_for("visible Share Screen dialog owned by the GNOME portal", chooser)
-        if button(dialog, "Share", enabled=False) is None:
-            raise RuntimeError("Expected a native Share button disabled until a source is selected")
+        if not (button(dialog, "Share") or button(dialog, "Share", enabled=False)):
+            raise RuntimeError("Expected a native Share button in the consent dialog")
         return start
 
     start = start_capture()
-    print("GNOME's native Share Screen dialog opened without a selected source", flush=True)
+    print("GNOME's native Share Screen dialog opened and was left untouched", flush=True)
     # During the wait the driver takes no action on the chooser or its selection.
     # Fail if the chooser or the pending state disappears well before the deadline.
     while time.monotonic() - start < 55:

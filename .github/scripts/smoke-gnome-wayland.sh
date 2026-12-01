@@ -84,6 +84,7 @@ reply=$(gdbus call --session --timeout 5 --dest org.a11y.Bus \
 address=${reply#*\'}
 export AT_SPI_BUS_ADDRESS=${address%%\'*}
 [[ $AT_SPI_BUS_ADDRESS == unix:* ]]
+dbus-update-activation-environment AT_SPI_BUS_ADDRESS
 gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 
@@ -91,6 +92,12 @@ gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus
 portal_pid=$!
 pids+=("$portal_pid")
 wait_for 'GNOME portal backend' bus_name org.freedesktop.impl.portal.desktop.gnome
+backend_screencast_ready() {
+    gdbus call --session --timeout 1 --dest org.freedesktop.impl.portal.desktop.gnome \
+        --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get \
+        org.freedesktop.impl.portal.ScreenCast version > "$logs/backend-probe.log" 2>&1
+}
+wait_for 'ScreenCast interface on the GNOME backend' backend_screencast_ready
 /usr/libexec/xdg-desktop-portal --verbose > "$logs/desktop-portal.log" 2>&1 &
 pids+=("$!")
 wait_for 'desktop portal' bus_name org.freedesktop.portal.Desktop
