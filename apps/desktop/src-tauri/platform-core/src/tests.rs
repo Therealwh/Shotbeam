@@ -149,6 +149,27 @@ fn packed_sdr_decodes_explicit_byte_orders_to_rgb() {
 }
 
 #[test]
+fn packed_sdr_converts_gamma22_channels_to_srgb() {
+    for (layout, data) in [
+        (PackedSdrLayout::Rgb, &[0, 16, 32, 64, 128, 255][..]),
+        (
+            PackedSdrLayout::Bgra,
+            &[32, 16, 0, 255, 255, 128, 64, 255][..],
+        ),
+    ] {
+        let frame =
+            encode_packed_sdr(2, 1, data.len(), layout, PackedSdrColor::Gamma22, data).unwrap();
+        let mut reader = png::Decoder::new(Cursor::new(frame.png))
+            .read_info()
+            .unwrap();
+        assert!(reader.info().srgb.is_some());
+        let mut rgb = [0; 6];
+        reader.next_frame(&mut rgb).unwrap();
+        assert_eq!(rgb, [0, 7, 26, 62, 129, 255], "{layout:?}");
+    }
+}
+
+#[test]
 fn packed_sdr_ignores_row_padding_without_requiring_last_row_padding() {
     // Two BGRX pixels per row, followed by three bytes of padding on row one.
     let data = [

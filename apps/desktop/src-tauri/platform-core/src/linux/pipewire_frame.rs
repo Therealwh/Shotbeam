@@ -28,7 +28,7 @@ use crate::{
     pixels, remaining,
 };
 
-const COLOR: &str = "PipeWire capture requires full-range sRGB SDR color";
+const COLOR: &str = "PipeWire capture requires supported full-range SDR color";
 const FORMAT: &str = "Unsupported PipeWire video format";
 
 pub(super) fn read(
@@ -283,6 +283,7 @@ fn as_pod(bytes: &[u8]) -> Result<&Pod, CaptureError> {
 struct FrameFormat {
     size: Rectangle,
     layout: PackedSdrLayout,
+    color: PackedSdrColor,
     bytes_per_pixel: usize,
 }
 
@@ -329,10 +330,11 @@ impl FrameFormat {
                 Some(VideoFormat::BGRA) => (Bgra, 4),
                 _ => return Err(unsupported()),
             };
-        validate_color(object)?;
+        let color = parse_color(object)?;
         Ok(Self {
             size,
             layout,
+            color,
             bytes_per_pixel,
         })
     }
@@ -393,12 +395,11 @@ fn id_property(object: &PodObject, key: Format) -> Result<Option<u32>, CaptureEr
         .transpose()
 }
 
-fn validate_color(object: &PodObject) -> Result<(), CaptureError> {
+fn parse_color(object: &PodObject) -> Result<PackedSdrColor, CaptureError> {
     use spa::sys::*;
-    // CapturedFrame's policy treats untagged desktop SDR as sRGB. For the
-    // packed 8-bit RGB formats above, fill in only missing/unknown fields.
-    // Reject any conflicting value, including unrecognized future values.
-    for (key, unknown, srgb) in [
+    // Untagged desktop SDR follows the sRGB policy for packed RGB. Accept
+    // explicitly tagged gamma 2.2 only with matching BT.709 primaries.
+    for (key, unknown, expected) in [
         (
             Format::VideoColorRange,
             SPA_VIDEO_COLOR_RANGE_UNKNOWN,
@@ -409,22 +410,26 @@ fn validate_color(object: &PodObject) -> Result<(), CaptureError> {
             SPA_VIDEO_COLOR_MATRIX_UNKNOWN,
             SPA_VIDEO_COLOR_MATRIX_RGB,
         ),
-        (
-            Format::VideoTransferFunction,
-            SPA_VIDEO_TRANSFER_UNKNOWN,
-            SPA_VIDEO_TRANSFER_SRGB,
-        ),
-        (
-            Format::VideoColorPrimaries,
-            SPA_VIDEO_COLOR_PRIMARIES_UNKNOWN,
-            SPA_VIDEO_COLOR_PRIMARIES_BT709,
-        ),
     ] {
-        if id_property(object, key)?.is_some_and(|value| value != unknown && value != srgb) {
+        if id_property(object, key)?.is_some_and(|value| value != unknown && value != expected) {
             return Err(CaptureError::UnsupportedImage(COLOR));
         }
     }
-    Ok(())
+    let primaries = id_property(object, Format::VideoColorPrimaries)?;
+    if primaries.is_some_and(|value| {
+        value != SPA_VIDEO_COLOR_PRIMARIES_UNKNOWN && value != SPA_VIDEO_COLOR_PRIMARIES_BT709
+    }) {
+        return Err(CaptureError::UnsupportedImage(COLOR));
+    }
+    match id_property(object, Format::VideoTransferFunction)? {
+        None | Some(SPA_VIDEO_TRANSFER_UNKNOWN | SPA_VIDEO_TRANSFER_SRGB) => {
+            Ok(PackedSdrColor::Srgb)
+        }
+        Some(SPA_VIDEO_TRANSFER_GAMMA22) if primaries == Some(SPA_VIDEO_COLOR_PRIMARIES_BT709) => {
+            Ok(PackedSdrColor::Gamma22)
+        }
+        _ => Err(CaptureError::UnsupportedImage(COLOR)),
+    }
 }
 
 fn read_buffer(
@@ -551,6 +556,7 @@ fn copy_frame(
     Ok(Frame {
         size,
         layout: format.layout,
+        color: format.color,
         stride: row_bytes,
         bytes,
     })
@@ -559,6 +565,7 @@ fn copy_frame(
 pub(super) struct Frame {
     size: Rectangle,
     layout: PackedSdrLayout,
+    color: PackedSdrColor,
     stride: usize,
     bytes: Vec<u8>,
 }
@@ -570,7 +577,7 @@ impl Frame {
             self.size.height,
             self.stride,
             self.layout,
-            PackedSdrColor::Srgb,
+            self.color,
             &self.bytes,
         )
     }
@@ -652,6 +659,24 @@ mod tests {
                 .value = value;
             assert!(matches!(parse(bad), Err(CaptureError::UnsupportedImage(_))));
         }
+    }
+
+    #[test]
+    fn accepts_gamma22_with_bt709_primaries() {
+        let mut tagged = format();
+        tagged.properties.push(Property::new(
+            Format::VideoTransferFunction.as_raw(),
+            Value::Id(Id(SPA_VIDEO_TRANSFER_GAMMA22)),
+        ));
+        assert!(matches!(
+            parse(tagged.clone()),
+            Err(CaptureError::UnsupportedImage(_))
+        ));
+        tagged.properties.push(Property::new(
+            Format::VideoColorPrimaries.as_raw(),
+            Value::Id(Id(SPA_VIDEO_COLOR_PRIMARIES_BT709)),
+        ));
+        assert_eq!(parse(tagged).unwrap().color, PackedSdrColor::Gamma22);
     }
 
     #[test]

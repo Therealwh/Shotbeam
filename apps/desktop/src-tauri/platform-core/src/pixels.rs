@@ -72,6 +72,8 @@ pub enum PackedSdrLayout {
 pub enum PackedSdrColor {
     /// Confirmed sRGB SDR samples.
     Srgb,
+    /// Full-range SDR with BT.709 primaries and a pure gamma 2.2 transfer.
+    Gamma22,
     /// Color encoding could not be established.
     Unverified,
     /// Known color encoding that requires conversion, such as HDR or non-sRGB.
@@ -84,8 +86,8 @@ pub enum PackedSdrColor {
 /// `stride` in bytes between row starts. Row padding and trailing bytes are
 /// ignored, and only pixel bytes are required on the last row. The caller must
 /// validate native buffer offsets and sizes before slicing, and apply any crop
-/// or transform before passing the resulting view. Only verified sRGB SDR is
-/// accepted. The result has no desktop bounds.
+/// or transform before passing the resulting view. Full-range gamma 2.2 SDR
+/// with BT.709 primaries is converted to sRGB. The result has no desktop bounds.
 pub fn encode_packed_sdr(
     width: u32,
     height: u32,
@@ -97,11 +99,15 @@ pub fn encode_packed_sdr(
     use PackedSdrLayout::*;
 
     let count = pixel_count(width, height)?;
-    if color != PackedSdrColor::Srgb {
-        return Err(CaptureError::UnsupportedImage(
-            "Packed capture requires verified sRGB SDR color",
-        ));
-    }
+    let gamma22 = match color {
+        PackedSdrColor::Srgb => false,
+        PackedSdrColor::Gamma22 => true,
+        PackedSdrColor::Unverified | PackedSdrColor::Unsupported => {
+            return Err(CaptureError::UnsupportedImage(
+                "Packed capture requires a supported SDR color encoding",
+            ));
+        }
+    };
     let (bytes_per_pixel, swap_red_blue, has_alpha) = match layout {
         Rgb => (3, false, false),
         Bgr => (3, true, false),
@@ -125,10 +131,21 @@ pub fn encode_packed_sdr(
         .and_then(|last_row| last_row.checked_add(row_bytes))
         .ok_or(CaptureError::FrameTooLarge)?;
     let data = data.get(..required).ok_or(CaptureError::FrameUnavailable)?;
-    if layout == Rgb && stride == row_bytes {
+    if !gamma22 && layout == Rgb && stride == row_bytes {
         return encode_rgb(width, height, data, None);
     }
 
+    let transfer = gamma22.then(|| {
+        std::array::from_fn::<_, 256, _>(|value| {
+            let linear = (value as f64 / 255.0).powf(2.2);
+            let srgb = if linear <= 0.0031308 {
+                12.92 * linear
+            } else {
+                1.055 * linear.powf(1.0 / 2.4) - 0.055
+            };
+            (srgb * 255.0).round() as u8
+        })
+    });
     let mut rgb = buffer(count * 3)?;
     for row in data.chunks(stride) {
         for pixel in row[..row_bytes].chunks_exact(bytes_per_pixel) {
@@ -137,11 +154,14 @@ pub fn encode_packed_sdr(
                     "Packed capture contains transparency",
                 ));
             }
+            let mut channels = [pixel[0], pixel[1], pixel[2]];
             if swap_red_blue {
-                rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
-            } else {
-                rgb.extend_from_slice(&pixel[..3]);
+                channels.swap(0, 2);
             }
+            if let Some(transfer) = &transfer {
+                channels = channels.map(|value| transfer[value as usize]);
+            }
+            rgb.extend_from_slice(&channels);
         }
     }
     encode_rgb(width, height, &rgb, None)
