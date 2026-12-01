@@ -6,6 +6,7 @@ use crate::{
 use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::slice;
+use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -39,7 +40,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Com::{
     APTTYPE, APTTYPE_MAINSTA, APTTYPE_STA, APTTYPEQUALIFIER, CoGetApartmentType,
-    CoGetObjectContext, ComCallData, IContextCallback,
+    CoGetObjectContext, CoIncrementMTAUsage, ComCallData, IContextCallback,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::WinRT::{
@@ -62,14 +63,14 @@ use windows::core::{
 use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperation};
 
 pub(crate) fn capabilities() -> Result<CaptureCapabilities, CaptureError> {
-    on_worker(probe)
+    on_wgc_worker(probe)
 }
 
 pub(crate) fn capture(
     request: CaptureRequest,
     start: Instant,
 ) -> Result<CapturedFrame, CaptureError> {
-    on_worker(move || capture_frame(request, start, wait_for_event))
+    on_wgc_worker(move || capture_frame(request, start, wait_for_event))
 }
 
 #[cfg(test)]
@@ -77,7 +78,7 @@ pub(crate) fn capture_with_frame_timeout(
     request: CaptureRequest,
 ) -> Result<CapturedFrame, CaptureError> {
     let start = Instant::now();
-    on_worker(move || {
+    on_wgc_worker(move || {
         let mut reached_wait = false;
         let result = capture_frame(request, start, |_, _, _| {
             reached_wait = true;
@@ -90,6 +91,28 @@ pub(crate) fn capture_with_frame_timeout(
             "timeout fixture must start the native session"
         );
         result
+    })
+}
+
+fn on_wgc_worker<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CaptureError> + Send + 'static,
+) -> Result<T, CaptureError> {
+    static MTA_USAGE: OnceLock<Result<(), HRESULT>> = OnceLock::new();
+    on_worker(move || {
+        // GraphicsCapture.dll can still have native callbacks in flight after a
+        // session closes. Retain one MTA usage reference for the process so the
+        // last capture worker leaving its apartment cannot unload the server.
+        // SAFETY: This worker has initialized WinRT in the MTA. The usage
+        // reference intentionally stays active until process exit.
+        let usage = *MTA_USAGE.get_or_init(|| {
+            unsafe { CoIncrementMTAUsage() }
+                .map(|_| ())
+                .map_err(|error| error.code())
+        });
+        usage.map_err(|code| {
+            native("CoIncrementMTAUsage", windows::core::Error::from_hresult(code))
+        })?;
+        work()
     })
 }
 

@@ -37,6 +37,9 @@ jobs:
           })
           if ($executables.Count -ne 1) { throw 'Expected one capture-core test executable from Cargo.' }
           "CAPTURE_TEST_EXE=$($executables[0].executable)" >> $env:GITHUB_ENV
+      - name: Run capture-core unit tests
+        shell: pwsh
+        run: '& $env:CAPTURE_TEST_EXE'
       - name: Verify native WGC timeout recovery and exact pixels
         id: native
         shell: pwsh
@@ -61,6 +64,7 @@ jobs:
           @'
           .symfix
           sxe -c ".lastevent; .exr -1; .ecxr; kb; ~* k; q" -c2 ".lastevent; .exr -1; .ecxr; kb; ~* k; q" 0xc0000409
+          sxe -c ".lastevent; .exr -1; .ecxr; kb; ~* k; q" av
           g
           '@ | Set-Content -LiteralPath $commands -Encoding ascii
           & $cdb -cf $commands $env:CAPTURE_TEST_EXE $env:RECOVERY_TEST --ignored --exact --nocapture
