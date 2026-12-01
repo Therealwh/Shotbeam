@@ -328,8 +328,62 @@ def check_capture(control, capture, chooser, observed_indicator, profile, logs,
         raise RuntimeError("Fixture saved, but the full Shell indicator transition was not observed")
 
 
+def check_shortcut_consent(app_pid, provider_pid, shell_pid, logs):
+    if Atspi.init() != 0:
+        raise RuntimeError("Could not connect to the private accessibility bus")
+    Atspi.set_timeout(800, 1500)
+    connector, name = virtual_monitor(shell_pid)
+    print(f"Verified one synthetic monitor {connector!r} ({name!r}) at {SIZE}", flush=True)
+
+    def chooser():
+        return window(provider_pid, "Add Keyboard Shortcuts")
+
+    def control(label, role):
+        for node in descendants(window(app_pid, "Shotbeam")):
+            if (node.get_name() == label and node.get_role() == role
+                    and has_state(node, Atspi.StateType.ENABLED)):
+                return node
+        return None
+
+    def native_cancel():
+        for node in descendants(chooser()):
+            if (node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_name() == "Cancel"
+                    and has_state(node, Atspi.StateType.SENSITIVE)
+                    and has_state(node, Atspi.StateType.SHOWING)):
+                return node
+        return None
+
+    setup = "Set up capture shortcut"
+    try:
+        activate(wait_for("Shotbeam Settings button", lambda: control("Settings", Atspi.Role.PUSH_BUTTON), 30))
+        activate(wait_for("Shotbeam Hotkeys tab", lambda: control("Hotkeys", Atspi.Role.PAGE_TAB)))
+        setup_button = wait_for("Shotbeam shortcut setup", lambda: control(setup, Atspi.Role.PUSH_BUTTON))
+        if chooser() is not None:
+            raise RuntimeError("Unexpected native dialog before explicit setup")
+        print("Shotbeam exposed shortcut setup in Settings > Hotkeys", flush=True)
+        activate(setup_button)
+        dialog = wait_for("GNOME Add Keyboard Shortcuts dialog", chooser, 15)
+        print(f"Native dialog is showing from GNOME Settings provider PID {provider_pid}", flush=True)
+        report_chooser(dialog, logs)
+        wait_for("Shotbeam pending setup", lambda: control("Cancel shortcut setup", Atspi.Role.PUSH_BUTTON))
+        activate(wait_for("native Cancel button", native_cancel))
+        wait_for("native dialog to close", lambda: chooser() is None)
+        wait_for("Shotbeam to offer setup again", lambda: control(setup, Atspi.Role.PUSH_BUTTON))
+        print("Native Cancel closed consent and restored Shotbeam's setup control", flush=True)
+    except Exception:
+        with (logs / "shortcuts-atspi.log").open("w", encoding="utf-8") as report:
+            for pid in (app_pid, provider_pid):
+                print(f"AT-SPI application PID {pid}", file=report)
+                for node in descendants(application(pid)):
+                    if node.get_name():
+                        print(node.get_role_name(), repr(node.get_name()), file=report)
+        raise
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["fixture"]:
         fixture()
+    elif provider := os.environ.get("SHOTBEAM_SHORTCUT_PROVIDER_PID"):
+        check_shortcut_consent(int(sys.argv[1]), int(provider), int(sys.argv[3]), Path(sys.argv[4]))
     else:
         drive(*(int(arg) for arg in sys.argv[1:4]), Path(sys.argv[4]))

@@ -120,6 +120,25 @@ pids+=("$portal_pid" "$desktop_pid")
 printf 'Private GNOME 50 Wayland session ready (Shell PID %s, GNOME portal PID %s, desktop portal PID %s)\n' \
     "$shell_pid" "$portal_pid" "$desktop_pid"
 
+if [[ ${SHOTBEAM_GNOME_CASE:-} == shortcuts ]]; then
+    for interface in org.freedesktop.impl.portal.GlobalShortcuts org.freedesktop.portal.GlobalShortcuts; do
+        destination=org.freedesktop.portal.Desktop
+        [[ $interface != org.freedesktop.impl.* ]] || destination=org.freedesktop.impl.portal.desktop.gnome
+        version=$(gdbus call --session --timeout 5 --dest "$destination" --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get "$interface" version)
+        printf '%s: %s
+' "$interface" "$version"
+        pattern='^\(<uint32 [1-9][0-9]*>,\)$'
+        [[ $version =~ $pattern ]]
+    done
+    provider=org.gnome.Settings.GlobalShortcutsProvider
+    wait_for 'GNOME Settings GlobalShortcuts provider' bus_name "$provider"
+    SHOTBEAM_SHORTCUT_PROVIDER_PID=$(bus_pid "$provider")
+    export SHOTBEAM_SHORTCUT_PROVIDER_PID
+    [[ $(readlink -f -- "/proc/$SHOTBEAM_SHORTCUT_PROVIDER_PID/exe") == /usr/libexec/gnome-control-center-global-shortcuts-provider ]]
+    dbus-monitor --session "interface='org.freedesktop.portal.GlobalShortcuts'" "interface='org.freedesktop.impl.portal.GlobalShortcuts'" "interface='org.gnome.Settings.GlobalShortcutsProvider'" "interface='org.freedesktop.portal.Request',member='Response'" > "$logs/shortcuts-trace.log" 2>&1 &
+    pids+=("$!")
+fi
+
 dbus-monitor --session \
     "interface='org.freedesktop.portal.ScreenCast'" \
     "interface='org.freedesktop.portal.Request',member='Response'" \

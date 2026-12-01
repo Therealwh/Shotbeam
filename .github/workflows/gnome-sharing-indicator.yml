@@ -3,7 +3,7 @@ name: GNOME 50 Wayland sharing indicator
 on:
   workflow_dispatch:
   push:
-    branches: [fix/gnome-sdr-capture]
+    branches: [fix/gnome-sdr-capture, test/wayland-shortcuts]
 
 permissions:
   contents: read
@@ -39,7 +39,9 @@ jobs:
         run: |
           npm ci
           npm run tauri -- build --debug --no-bundle -- --locked
-      - name: Share the private synthetic monitor and observe GNOME Shell
+      - name: Exercise GNOME's native consent UI on the private virtual monitor
+        env:
+          SHOTBEAM_GNOME_CASE: ${{ github.ref == 'refs/heads/test/wayland-shortcuts' && 'shortcuts' || 'sharing-indicator' }}
         timeout-minutes: 4
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
