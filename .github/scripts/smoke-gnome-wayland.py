@@ -83,20 +83,21 @@ def has_timeout_message(root):
     return False
 
 
-def matching_close_calls(trace):
+def closed_attempts(trace):
     log = trace.read_text(encoding="utf-8")
-    request = re.search(
+    requests = re.findall(
         r"path=/org/freedesktop/portal/desktop/request/([^/]+)/(shotbeam_[0-9a-f]{16})_start; "
         r"interface=org\.freedesktop\.portal\.Request; member=Close\b",
         log,
     )
-    if request is None:
-        return False
-    sender, token = request.groups()
-    return (
-        f"path=/org/freedesktop/portal/desktop/session/{sender}/{token}; "
-        "interface=org.freedesktop.portal.Session; member=Close"
-    ) in log
+    return {
+        (sender, token)
+        for sender, token in requests
+        if (
+            f"path=/org/freedesktop/portal/desktop/session/{sender}/{token}; "
+            "interface=org.freedesktop.portal.Session; member=Close"
+        ) in log
+    }
 
 
 def assert_empty_library():
@@ -132,30 +133,28 @@ def drive(app_pid, portal_pid, trace):
             raise RuntimeError("Expected a native Share button in the consent dialog")
         return start
 
-    start = start_capture()
-    print("GNOME's native Share Screen dialog opened and was left untouched", flush=True)
-    # During the wait the driver takes no action on the chooser or its selection.
-    # Fail if the chooser or the pending state disappears well before the deadline.
-    while time.monotonic() - start < 55:
-        if chooser() is None or capture_control(False) is None:
-            raise RuntimeError("GNOME's chooser or Shotbeam's pending capture ended early")
-        time.sleep(0.5)
-    wait_for("Shotbeam capture control to re-enable", capture_control, 25)
-    elapsed = time.monotonic() - start
-    if not 58 <= elapsed <= 80:
-        raise RuntimeError(f"Shotbeam returned after {elapsed:.1f}s, expected its 60s deadline")
-    wait_for("timeout feedback in Shotbeam", lambda: has_timeout_message(app()))
-    wait_for("matching portal Request.Close and Session.Close calls", lambda: matching_close_calls(trace))
-    wait_for("GNOME's native chooser to disappear", lambda: chooser() is None)
-    assert_empty_library()
-    print(f"Shotbeam timed out after {elapsed:.1f}s, closed GNOME's chooser and saved no capture", flush=True)
-
-    start_capture()
-    activate(wait_for("native Cancel button", lambda: button(chooser(), "Cancel")))
-    wait_for("GNOME's chooser dismissal after Cancel", lambda: chooser() is None)
-    wait_for("Shotbeam capture control to re-enable after Cancel", capture_control)
-    assert_empty_library()
-    print("A fresh request reopened GNOME's chooser and normal Cancel saved no capture", flush=True)
+    for attempt in (1, 2):
+        start = start_capture()
+        print(f"Attempt {attempt}: GNOME's native Share Screen dialog opened and was left untouched", flush=True)
+        # Fail if the chooser or the pending state disappears well before the deadline.
+        while time.monotonic() - start < 55:
+            if chooser() is None or capture_control(False) is None:
+                raise RuntimeError("GNOME's chooser or Shotbeam's pending capture ended early")
+            time.sleep(0.5)
+        wait_for("Shotbeam capture control to re-enable", capture_control, 25)
+        elapsed = time.monotonic() - start
+        if not 58 <= elapsed <= 80:
+            raise RuntimeError(f"Shotbeam returned after {elapsed:.1f}s, expected its 60s deadline")
+        wait_for("timeout feedback in Shotbeam", lambda: has_timeout_message(app()))
+        wait_for(
+            f"matching portal Request.Close and Session.Close calls for {attempt} attempt(s)",
+            lambda: len(closed_attempts(trace)) == attempt,
+        )
+        wait_for("GNOME's native chooser to disappear", lambda: chooser() is None)
+        assert_empty_library()
+        os.kill(portal_pid, 0)
+        print(f"Attempt {attempt}: Shotbeam timed out after {elapsed:.1f}s, GNOME closed its chooser "
+              "and Shotbeam saved no capture", flush=True)
 
 
 if __name__ == "__main__":
