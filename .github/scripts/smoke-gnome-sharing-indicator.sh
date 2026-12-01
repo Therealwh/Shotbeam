@@ -160,7 +160,7 @@ Name=Shotbeam
 Exec="%s"
 ' "$app"         > "$XDG_DATA_HOME/applications/app.shotbeam.desktop.desktop"
     scope=app-shotbeam-app.shotbeam.desktop-$$.scope
-    XDG_RUNTIME_DIR="$runner_runtime" DBUS_SESSION_BUS_ADDRESS="$runner_bus" systemd-run --user --scope --unit="$scope" --         env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"         bash -c 'printf "%s
+    XDG_RUNTIME_DIR="$runner_runtime" DBUS_SESSION_BUS_ADDRESS="$runner_bus" systemd-run --user --scope --expand-environment=no --unit="$scope" --         env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"         bash -c 'printf "%s
 " "$$" > "$1"; exec "$2"' shotbeam "$work/app.pid" "$app"         > "$logs/shotbeam.log" 2>&1 &
     pids+=("$!")
     wait_for 'Shotbeam process in a desktop app scope' test -s "$work/app.pid"
