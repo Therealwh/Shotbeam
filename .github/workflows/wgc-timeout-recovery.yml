@@ -1,0 +1,66 @@
+name: WGC timeout recovery
+
+on:
+  push:
+    branches: [test/wgc-timeout-recovery]
+    paths:
+      - '.github/workflows/wgc-timeout-recovery.yml'
+      - 'apps/desktop/src-tauri/capture-core/**'
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      CAPTURE_MANIFEST: apps/desktop/src-tauri/capture-core/Cargo.toml
+      RECOVERY_TEST: tests::native_capture::native_primary_monitor_capture_recovers_after_timeout
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Build the capture-core test executable
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') {
+            throw 'Timeout recovery requires a GitHub-hosted Windows x64 runner.'
+          }
+          $messages = cargo +stable test --locked --manifest-path $env:CAPTURE_MANIFEST --lib --no-run --message-format=json
+          if ($LASTEXITCODE -ne 0) {
+            $messages | ForEach-Object { ($_ | ConvertFrom-Json).message.rendered }
+            throw 'Capture-core test build failed.'
+          }
+          $executables = @($messages | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object {
+            $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'shotbeam_capture_core' -and $_.profile.test -and $_.executable
+          })
+          if ($executables.Count -ne 1) { throw 'Expected one capture-core test executable from Cargo.' }
+          "CAPTURE_TEST_EXE=$($executables[0].executable)" >> $env:GITHUB_ENV
+      - name: Verify native WGC timeout recovery and exact pixels
+        id: native
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            Write-Host "Recovery attempt $attempt of 3"
+            $output = & $env:CAPTURE_TEST_EXE $env:RECOVERY_TEST --ignored --exact --nocapture
+            $status = $LASTEXITCODE
+            $output
+            if ($status -ne 0 -or -not ($output -match '^test result: ok\. 1 passed;')) {
+              throw ('WGC timeout recovery failed (process status 0x{0:X8}).' -f $status)
+            }
+          }
+      - name: Diagnose the failing recovery test under the Windows debugger
+        if: failure() && steps.native.outcome == 'failure'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (-not (Test-Path -LiteralPath $cdb)) { throw 'The Windows SDK debugger is unavailable.' }
+          $commands = Join-Path $env:RUNNER_TEMP 'wgc-recovery.cdb'
+          @'
+          .symfix
+          sxe -c ".lastevent; .exr -1; .ecxr; kb; ~* k; q" -c2 ".lastevent; .exr -1; .ecxr; kb; ~* k; q" 0xc0000409
+          g
+          '@ | Set-Content -LiteralPath $commands -Encoding ascii
+          & $cdb -cf $commands $env:CAPTURE_TEST_EXE $env:RECOVERY_TEST --ignored --exact --nocapture
