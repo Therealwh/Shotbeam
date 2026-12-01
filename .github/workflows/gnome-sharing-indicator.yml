@@ -3,7 +3,7 @@ name: GNOME 50 Wayland sharing indicator
 on:
   workflow_dispatch:
   push:
-    branches: [fix/gnome-sdr-capture, test/linux-clipboard]
+    branches: [fix/gnome-sdr-capture, test/linux-clipboard, fix/wayland-native-clipboard]
 
 permissions:
   contents: read
@@ -11,7 +11,7 @@ permissions:
 jobs:
   sharing-indicator:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,8 +20,9 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo perl -pi -e 's{https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu}{https://archive.ubuntu.com/ubuntu}g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
             gnome-shell gnome-settings-daemon xdg-desktop-portal-gnome \
             pipewire pipewire-bin wireplumber dbus fuse3 at-spi2-core gir1.2-atspi-2.0 python3-gi \
             gir1.2-gtk-3.0 python3-gi-cairo python3-pil xwayland xclip \
@@ -35,6 +36,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: rustup update stable --no-self-update
       - name: Build Shotbeam with its bundled frontend
+        id: build
         working-directory: apps/desktop
         run: |
           npm ci
@@ -43,7 +45,13 @@ jobs:
         timeout-minutes: 4
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
-            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-sharing-indicator"
+            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-sharing-indicator" xwayland
+      - name: Verify the native clipboard without Xwayland
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 4
+        run: |
+          timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
+            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-native-clipboard" wayland
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,3 +60,6 @@ jobs:
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/*.log
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/verified-fixture.png
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/unexpected-fixture.png
+            ${{ runner.temp }}/shotbeam-gnome-native-clipboard/*.log
+            ${{ runner.temp }}/shotbeam-gnome-native-clipboard/verified-fixture.png
+            ${{ runner.temp }}/shotbeam-gnome-native-clipboard/unexpected-fixture.png

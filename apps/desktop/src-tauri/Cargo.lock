@@ -4142,6 +4142,7 @@ name = "shotbeam"
 version = "0.1.0-preview.1"
 dependencies = [
  "arboard",
+ "gtk",
  "image",
  "serde",
  "serde_json",
