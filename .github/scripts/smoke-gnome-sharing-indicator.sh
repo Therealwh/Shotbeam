@@ -71,7 +71,7 @@ pids+=("$!")
 # compositor and accessibility settings before launching Shell.
 export WAYLAND_DISPLAY=wayland-shotbeam-ci
 dbus-update-activation-environment XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME \
-    XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY GDK_BACKEND NO_AT_BRIDGE GTK_A11Y
+    XDG_CACHE_HOME XDG_CURRENT_DESKTOP XDG_SESSION_TYPE WAYLAND_DISPLAY GDK_BACKEND NO_AT_BRIDGE GTK_A11Y GSETTINGS_BACKEND
 reply=$(gdbus call --session --timeout 5 --dest org.a11y.Bus \
     --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress)
 address=${reply#*\'}
@@ -147,7 +147,29 @@ dbus-monitor --session \
     > "$logs/portal-trace.log" 2>&1 &
 pids+=("$!")
 driver="$(dirname -- "${BASH_SOURCE[0]}")/smoke-gnome-sharing-indicator.py"
-"$app" > "$logs/shotbeam.log" 2>&1 &
-app_pid=$!
+if [[ ${SHOTBEAM_GNOME_CASE:-} == shortcuts ]]; then
+    # The stock portal resolves host app identity from a desktop entry and app scope.
+    # Contact the runner's user manager only to place this process in that scope.
+    runner_bus="unix:path=/run/user/$EUID/bus"
+    test -S "/run/user/$EUID/bus"
+    mkdir -p "$XDG_DATA_HOME/applications"
+    printf '[Desktop Entry]
+Type=Application
+Name=Shotbeam
+Exec="%s"
+' "$app"         > "$XDG_DATA_HOME/applications/app.shotbeam.desktop.desktop"
+    scope=app-shotbeam-app.shotbeam.desktop-$$.scope
+    DBUS_SESSION_BUS_ADDRESS="$runner_bus" systemd-run --user --scope --unit="$scope" --         env DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"         bash -c 'printf "%s
+" "$$" > "$1"; exec "$2"' shotbeam "$work/app.pid" "$app"         > "$logs/shotbeam.log" 2>&1 &
+    pids+=("$!")
+    wait_for 'Shotbeam process in a desktop app scope' test -s "$work/app.pid"
+    app_pid=$(< "$work/app.pid")
+    grep -qF -- "/$scope" "/proc/$app_pid/cgroup"
+    printf 'Shotbeam PID %s in app scope %s
+' "$app_pid" "$scope"
+else
+    "$app" > "$logs/shotbeam.log" 2>&1 &
+    app_pid=$!
+fi
 pids+=("$app_pid")
 /usr/bin/python3 -I "$driver" "$app_pid" "$portal_pid" "$shell_pid" "$logs"
