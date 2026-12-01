@@ -1,0 +1,53 @@
+name: GNOME Wayland chooser timeout
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/platform-capture-checks]
+    paths:
+      - '.github/workflows/gnome-wayland.yml'
+      - '.github/scripts/smoke-gnome-wayland.*'
+
+permissions:
+  contents: read
+
+jobs:
+  chooser-timeout:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install GNOME and desktop build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gnome-shell gnome-settings-daemon xdg-desktop-portal-gnome \
+            pipewire pipewire-bin wireplumber dbus fuse3 at-spi2-core gir1.2-atspi-2.0 python3-gi \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libdbus-1-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
+          dpkg-query -W gnome-shell xdg-desktop-portal xdg-desktop-portal-gnome pipewire
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: rustup update stable --no-self-update
+      - name: Build Shotbeam with its bundled frontend
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run tauri -- build --debug --no-bundle -- --locked
+      - name: Leave GNOME's native chooser open through Shotbeam's deadline
+        timeout-minutes: 4
+        run: |
+          timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-wayland.sh \
+            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gnome-wayland-diagnostics
+          path: ${{ runner.temp }}/shotbeam-gnome/*.log
