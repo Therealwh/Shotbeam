@@ -292,7 +292,61 @@ fn copy_image(app: &AppHandle, format: ExportFormat, bytes: &[u8]) -> Result<(),
 }
 
 pub(crate) fn write_clipboard(app: &AppHandle, image: ImageData<'_>) -> Result<(), ExportError> {
+    #[cfg(target_os = "linux")]
+    if on_gtk_thread(app, || {
+        use gtk::prelude::ObjectExt;
+
+        let display = gtk::gdk::Display::default().ok_or(ExportError::ClipboardFailed)?;
+        Ok(display.type_().name() == "GdkWaylandDisplay")
+    })? {
+        return write_wayland_clipboard(app, image);
+    }
+
     with_clipboard(app, |clipboard| clipboard.set_image(image))
+}
+
+#[cfg(target_os = "linux")]
+fn on_gtk_thread<T: Send + 'static>(
+    app: &AppHandle,
+    operation: impl FnOnce() -> Result<T, ExportError> + Send + 'static,
+) -> Result<T, ExportError> {
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let _ = send.send(operation());
+    })
+    .map_err(|_| ExportError::ClipboardFailed)?;
+    receive.recv().map_err(|_| ExportError::ClipboardFailed)?
+}
+
+#[cfg(target_os = "linux")]
+fn write_wayland_clipboard(app: &AppHandle, image: ImageData<'_>) -> Result<(), ExportError> {
+    use image::{ImageEncoder, codecs::png::PngEncoder};
+
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(
+            &image.bytes,
+            image.width as u32,
+            image.height as u32,
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|error| {
+            eprintln!("Encoding clipboard PNG failed: {error}");
+            ExportError::ClipboardFailed
+        })?;
+    on_gtk_thread(app, move || {
+        let display = gtk::gdk::Display::default().ok_or(ExportError::ClipboardFailed)?;
+        let clipboard = gtk::Clipboard::for_display(&display, &gtk::gdk::Atom::intern("CLIPBOARD"));
+        let png_target = gtk::TargetEntry::new("image/png", gtk::TargetFlags::empty(), 0);
+        // GTK keeps the callback and PNG alive for subsequent paste requests.
+        if clipboard.set_with_data(&[png_target], move |_, selection, _| {
+            selection.set(&gtk::gdk::Atom::intern("image/png"), 8, &png);
+        }) {
+            Ok(())
+        } else {
+            Err(ExportError::ClipboardFailed)
+        }
+    })
 }
 
 pub(crate) fn write_clipboard_text(app: &AppHandle, text: String) -> Result<(), ExportError> {

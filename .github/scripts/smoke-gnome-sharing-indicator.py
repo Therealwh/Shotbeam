@@ -238,30 +238,78 @@ def verify_png(profile, logs):
     return path
 
 
-def verify_clipboard(app, capture_png):
+def receive_wayland_png():
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    if os.environ.get("DISPLAY") or Gdk.Display.get_default().__gtype__.name != "GdkWaylandDisplay":
+        raise RuntimeError("Expected a native Wayland clipboard receiver")
+    target = Gdk.Atom.intern("image/png", False)
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    output = None
+
+    def received(_clipboard, selection):
+        nonlocal output
+        output = selection.get_data() or b""
+        Gtk.main_quit()
+
+    def focused(_window, _event):
+        GLib.timeout_add(200, request)
+        return False
+
+    def request():
+        clipboard.request_contents(target, received)
+        return GLib.SOURCE_REMOVE
+
+    receiver = Gtk.Window(title="Shotbeam clipboard receiver")
+    receiver.set_default_size(320, 120)
+    receiver.connect("focus-in-event", focused)
+    receiver.show_all()
+    receiver.present()
+    Gtk.main()
+    sys.stdout.buffer.write(output)
+
+
+def verify_clipboard(app, capture_png, backend):
     from PIL import Image
 
-    def read_selection(target):
+    def read_x11(target):
         return subprocess.run(
             ["xclip", "-selection", "clipboard", "-out", "-target", target],
             capture_output=True, timeout=3,
         )
 
     def offers_png():
-        targets = read_selection("TARGETS")
+        targets = read_x11("TARGETS")
         return targets.returncode == 0 and b"image/png" in targets.stdout.splitlines()
 
-    # The private library has exactly one capture, and Copy image is only
-    # present once Shotbeam displays its preview.
-    copy = wait_for("Shotbeam's Copy image button", lambda: button(app(), "Copy image"))
-    if offers_png():
+    def read_wayland():
+        return subprocess.check_output([sys.executable, "-I", __file__, "receive-png"], timeout=10)
+
+    if (read_wayland() if backend == "wayland" else offers_png()):
         raise RuntimeError("Private clipboard already offered image/png before Copy image")
+
+    def focused_copy():
+        node = app()
+        if node is not None and has_state(node, Atspi.StateType.ACTIVE):
+            return button(node, "Copy image")
+        return None
+
+    copy = wait_for("focused Shotbeam window and Copy image button", focused_copy)
     activate(copy)
-    wait_for("Copy image to offer image/png on the private clipboard", offers_png)
-    png = read_selection("image/png")
-    if png.returncode != 0:
-        raise RuntimeError(f"Clipboard image/png read failed: {png.stderr.decode(errors='replace').strip()}")
-    with (Image.open(BytesIO(png.stdout), formats=["PNG"]) as actual,
+    if backend == "wayland":
+        # Give the asynchronous copy time to claim the selection while focused.
+        time.sleep(1)
+        png = read_wayland()
+        if not png:
+            raise RuntimeError("The focused Wayland receiver found no image/png after Copy image")
+    else:
+        wait_for("Copy image to offer image/png on the private clipboard", offers_png)
+        selection = read_x11("image/png")
+        selection.check_returncode()
+        png = selection.stdout
+    with (Image.open(BytesIO(png), formats=["PNG"]) as actual,
           Image.open(capture_png, formats=["PNG"]) as expected):
         if actual.size != expected.size:
             raise RuntimeError(f"Clipboard PNG size {actual.size} differs from capture {expected.size}")
@@ -270,7 +318,7 @@ def verify_clipboard(app, capture_png):
     print(f"Clipboard PNG verified after Copy image: {SIZE[0]}x{SIZE[1]}, all RGBA pixels match", flush=True)
 
 
-def drive(app_pid, portal_pid, shell_pid, logs):
+def drive(app_pid, portal_pid, shell_pid, logs, backend):
     if Atspi.init() != 0:
         raise RuntimeError("Could not connect to the private accessibility bus")
     Atspi.set_timeout(800, 1500)
@@ -287,15 +335,16 @@ def drive(app_pid, portal_pid, shell_pid, logs):
         process = subprocess.Popen([sys.executable, "-I", __file__, "fixture"],
                                    stdout=fixture_log, stderr=subprocess.STDOUT)
         try:
-            check_capture(control, capture, chooser, observed_indicator, profile, logs,
-                          shell_pid, portal_pid, process.pid, connector, label, app)
+            capture_png = check_capture(control, capture, chooser, observed_indicator, profile, logs,
+                                        shell_pid, portal_pid, process.pid, connector, label)
         finally:
             process.terminate()
             process.wait(timeout=5)
+    verify_clipboard(app, capture_png, backend)
 
 
 def check_capture(control, capture, chooser, observed_indicator, profile, logs,
-                  shell_pid, portal_pid, fixture_pid, connector, label, app):
+                  shell_pid, portal_pid, fixture_pid, connector, label):
     def fixture_ready():
         node = window(fixture_pid, FIXTURE)
         if node is not None:
@@ -360,11 +409,13 @@ def check_capture(control, capture, chooser, observed_indicator, profile, logs,
     capture_png = verify_png(profile, logs)
     if not indicator_ok:
         raise RuntimeError("Fixture saved, but the full Shell indicator transition was not observed")
-    verify_clipboard(app, capture_png)
+    return capture_png
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["fixture"]:
         fixture()
+    elif sys.argv[1:] == ["receive-png"]:
+        receive_wayland_png()
     else:
-        drive(*(int(arg) for arg in sys.argv[1:4]), Path(sys.argv[4]))
+        drive(*(int(arg) for arg in sys.argv[1:4]), Path(sys.argv[4]), sys.argv[5])

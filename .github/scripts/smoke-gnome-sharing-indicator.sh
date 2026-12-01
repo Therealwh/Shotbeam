@@ -4,6 +4,8 @@ set -euo pipefail
 
 app=$1
 logs=$2
+clipboard=${3:-xwayland}
+[[ $clipboard == xwayland || $clipboard == wayland ]]
 [[ $(uname -s) == Linux && $EUID -ne 0 && -x $app ]]
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 [[ ${DBUS_SESSION_BUS_ADDRESS:-} == unix:* ]]
@@ -82,10 +84,12 @@ dbus-update-activation-environment AT_SPI_BUS_ADDRESS
 gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 
-# Shotbeam's current Linux image clipboard backend uses X11. Let this Shell
-# start its own Xwayland while GTK and ScreenCast continue to use Wayland.
+shell_options=()
+if [[ $clipboard == wayland ]]; then
+    shell_options+=(--no-x11)
+fi
 gnome-shell --wayland --headless --wayland-display "$WAYLAND_DISPLAY" \
-    --virtual-monitor 1280x900 > "$logs/gnome-shell.log" 2>&1 &
+    --virtual-monitor 1280x900 "${shell_options[@]}" > "$logs/gnome-shell.log" 2>&1 &
 shell_pid=$!
 pids+=("$shell_pid")
 wait_for 'private GNOME Wayland socket' test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
@@ -96,7 +100,11 @@ private_xwayland_ready() {
     [[ $display =~ $pattern && ${#auth_files[@]} == 1 && -f ${auth_files[0]} ]] || return 1
     export DISPLAY="${BASH_REMATCH[1]}" XAUTHORITY="${auth_files[0]}"
 }
-wait_for 'private Mutter Xwayland display and authorization' private_xwayland_ready
+if [[ $clipboard == xwayland ]]; then
+    wait_for 'private Mutter Xwayland display and authorization' private_xwayland_ready
+else
+    [[ ! -v DISPLAY && ! -v XAUTHORITY ]]
+fi
 wait_for 'Mutter ScreenCast service' bus_name org.gnome.Mutter.ScreenCast
 backend_screencast_ready() {
     gdbus call --session --timeout 1 --dest org.freedesktop.impl.portal.desktop.gnome \
@@ -141,4 +149,4 @@ driver="$(dirname -- "${BASH_SOURCE[0]}")/smoke-gnome-sharing-indicator.py"
 "$app" > "$logs/shotbeam.log" 2>&1 &
 app_pid=$!
 pids+=("$app_pid")
-/usr/bin/python3 -I "$driver" "$app_pid" "$portal_pid" "$shell_pid" "$logs"
+/usr/bin/python3 -I "$driver" "$app_pid" "$portal_pid" "$shell_pid" "$logs" "$clipboard"

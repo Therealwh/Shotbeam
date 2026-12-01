@@ -3,7 +3,7 @@ name: GNOME 50 Wayland sharing indicator
 on:
   workflow_dispatch:
   push:
-    branches: [fix/gnome-sdr-capture, test/linux-clipboard]
+    branches: [fix/gnome-sdr-capture, test/linux-clipboard, fix/wayland-native-clipboard]
 
 permissions:
   contents: read
@@ -43,7 +43,12 @@ jobs:
         timeout-minutes: 4
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
-            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-sharing-indicator"
+            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-sharing-indicator" xwayland
+      - name: Verify the native clipboard without Xwayland
+        timeout-minutes: 4
+        run: |
+          timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-sharing-indicator.sh \
+            "$PWD/apps/desktop/src-tauri/target/debug/shotbeam" "$RUNNER_TEMP/shotbeam-gnome-native-clipboard" wayland
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,3 +57,6 @@ jobs:
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/*.log
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/verified-fixture.png
             ${{ runner.temp }}/shotbeam-gnome-sharing-indicator/unexpected-fixture.png
+            ${{ runner.temp }}/shotbeam-gnome-native-clipboard/*.log
+            ${{ runner.temp }}/shotbeam-gnome-native-clipboard/verified-fixture.png
+            ${{ runner.temp }}/shotbeam-gnome-native-clipboard/unexpected-fixture.png
