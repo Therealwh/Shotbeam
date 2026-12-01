@@ -3,6 +3,7 @@
 
 from contextlib import closing
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import re
@@ -271,7 +272,23 @@ def receive_wayland_png():
     sys.stdout.buffer.write(output)
 
 
-def verify_clipboard(app, capture_png, backend):
+def shell_clipboard_state(pid=None, title=None):
+    directory = Path(os.environ["SHOTBEAM_FOCUS_DIR"])
+    request = directory / "request"
+    response = directory / "response"
+    response.unlink(missing_ok=True)
+    pending = directory / "pending"
+    command = {"pid": pid, "title": title} if pid is not None else {}
+    pending.write_text(json.dumps(command), encoding="utf-8")
+    pending.replace(request)
+    wait_for("private GNOME Shell focus response", response.is_file, 3)
+    result = json.loads(response.read_text(encoding="utf-8"))
+    if "error" in result or not result.get("keyboard"):
+        raise RuntimeError(f"GNOME Shell clipboard automation failed: {result}")
+    return result
+
+
+def verify_clipboard(app, app_pid, capture_png, backend):
     from PIL import Image
 
     def read_x11(target):
@@ -285,25 +302,29 @@ def verify_clipboard(app, capture_png, backend):
         return targets.returncode == 0 and b"image/png" in targets.stdout.splitlines()
 
     def read_wayland():
-        return subprocess.check_output([sys.executable, "-I", __file__, "receive-png"], timeout=10)
-
-    if backend == "xwayland" and offers_png():
-        raise RuntimeError("Private clipboard already offered image/png before Copy image")
+        with subprocess.Popen([sys.executable, "-I", __file__, "receive-png"],
+                              stdout=subprocess.PIPE) as receiver:
+            try:
+                wait_for("focus in the Wayland clipboard receiver", lambda: (
+                    shell_clipboard_state(receiver.pid, "Shotbeam clipboard receiver")["focused"]
+                ))
+                png, _ = receiver.communicate(timeout=10)
+                if receiver.returncode:
+                    raise RuntimeError(f"Clipboard receiver exited with {receiver.returncode}")
+                return png
+            finally:
+                if receiver.poll() is None:
+                    receiver.kill()
 
     copy = wait_for("Shotbeam's Copy image button", lambda: button(app(), "Copy image"))
-    if backend == "wayland":
-        def shotbeam_focused():
-            node = app()
-            return node is not None and (
-                has_state(node, Atspi.StateType.ACTIVE)
-                or any(has_state(child, Atspi.StateType.FOCUSED) for child in descendants(node))
-            )
-
-        wait_for("keyboard focus in the Shotbeam window", shotbeam_focused)
+    state = wait_for("focus in Shotbeam's main window", lambda: (
+        current if (current := shell_clipboard_state(app_pid, "Shotbeam"))["focused"] else None
+    ))
+    if state["png"]:
+        raise RuntimeError("Private clipboard already offered image/png before Copy image")
     activate(copy)
+    wait_for("Mutter to advertise the copied image/png", lambda: shell_clipboard_state()["png"])
     if backend == "wayland":
-        # Give the asynchronous copy time to claim the selection while focused.
-        time.sleep(1)
         png = read_wayland()
         if not png:
             raise RuntimeError("The focused Wayland receiver found no image/png after Copy image")
@@ -343,7 +364,7 @@ def drive(app_pid, portal_pid, shell_pid, logs, backend):
         finally:
             process.terminate()
             process.wait(timeout=5)
-    verify_clipboard(app, capture_png, backend)
+    verify_clipboard(app, app_pid, capture_png, backend)
 
 
 def check_capture(control, capture, chooser, observed_indicator, profile, logs,

@@ -84,7 +84,10 @@ dbus-update-activation-environment AT_SPI_BUS_ADDRESS
 gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 
-shell_options=()
+scripts=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+export SHOTBEAM_FOCUS_DIR="$work/focus"
+mkdir -m 700 "$SHOTBEAM_FOCUS_DIR"
+shell_options=(--automation-script "$scripts/gnome-clipboard-focus.js")
 if [[ $clipboard == wayland ]]; then
     shell_options+=(--no-x11)
 fi
