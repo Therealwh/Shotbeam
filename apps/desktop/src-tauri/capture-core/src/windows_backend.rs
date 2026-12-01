@@ -110,7 +110,10 @@ fn on_wgc_worker<T: Send + 'static>(
                 .map_err(|error| error.code())
         });
         usage.map_err(|code| {
-            native("CoIncrementMTAUsage", windows::core::Error::from_hresult(code))
+            native(
+                "CoIncrementMTAUsage",
+                windows::core::Error::from_hresult(code),
+            )
         })?;
         work()
     })
