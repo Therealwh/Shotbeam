@@ -247,20 +247,20 @@ def receive_wayland_png():
     if os.environ.get("DISPLAY") or Gdk.Display.get_default().__gtype__.name != "GdkWaylandDisplay":
         raise RuntimeError("Expected a native Wayland clipboard receiver")
     target = Gdk.Atom.intern("image/png", False)
-    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    clipboard = Gtk.Clipboard.get(Gdk.Atom.intern("CLIPBOARD", False))
     output = None
-
-    def received(_clipboard, selection):
-        nonlocal output
-        output = selection.get_data() or b""
-        Gtk.main_quit()
 
     def focused(_window, _event):
         GLib.timeout_add(200, request)
         return False
 
     def request():
-        clipboard.request_contents(target, received)
+        nonlocal output
+        selection = clipboard.wait_for_contents(target)
+        if selection is None or selection.get_length() <= 0:
+            return GLib.SOURCE_CONTINUE
+        output = selection.get_data()
+        Gtk.main_quit()
         return GLib.SOURCE_REMOVE
 
     receiver = Gtk.Window(title="Shotbeam clipboard receiver")
@@ -288,7 +288,7 @@ def shell_clipboard_state(pid=None, title=None):
     return result
 
 
-def verify_clipboard(app, app_pid, capture_png, backend):
+def verify_clipboard(app, app_pid, capture_png, backend, logs):
     from PIL import Image
 
     def read_x11(target):
@@ -324,10 +324,19 @@ def verify_clipboard(app, app_pid, capture_png, backend):
     except RuntimeError:
         print(f"Shell window state for Shotbeam PID {app_pid}: {shell_clipboard_state()}", flush=True)
         raise
-    if state["png"]:
+    if state["png"] or (backend == "xwayland" and offers_png()):
         raise RuntimeError("Private clipboard already offered image/png before Copy image")
-    activate(copy)
-    wait_for("Mutter to advertise the copied image/png", lambda: shell_clipboard_state()["png"])
+    with (logs / "shotbeam.log").open("rb") as trace:
+        trace.seek(0, os.SEEK_END)
+        start = trace.tell()
+
+        def accepted_png():
+            trace.seek(start)
+            events = trace.read()
+            return re.search(rb'wl_data_offer#\d+\.offer\("image/png"\)', events) is not None
+
+        activate(copy)
+        wait_for("Wayland to return an image/png selection offer to Shotbeam", accepted_png)
     if backend == "wayland":
         png = read_wayland()
         if not png:
@@ -368,7 +377,7 @@ def drive(app_pid, portal_pid, shell_pid, logs, backend):
         finally:
             process.terminate()
             process.wait(timeout=5)
-    verify_clipboard(app, app_pid, capture_png, backend)
+    verify_clipboard(app, app_pid, capture_png, backend, logs)
 
 
 def check_capture(control, capture, chooser, observed_indicator, profile, logs,
