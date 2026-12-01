@@ -83,13 +83,35 @@ fn captures_visible_primary_display_with_normal_permissions() {
         (frame.width as usize, frame.height as usize),
         (width, height)
     );
-    let mut reader = png::Decoder::new(std::io::Cursor::new(frame.png))
+    verify_fixture(frame.png, width, height);
+    summary(&format!(
+        "**Real adapter capture verified.** CoreGraphics preflight: `{before}` → `{after}`. ScreenCaptureKit returned a `{width}×{height}` RGB sRGB PNG and matched all four on-screen fixture samples."
+    ));
+}
+
+#[test]
+#[ignore = "requires a PNG saved by the published app on the hosted fixture"]
+fn verifies_published_app_capture() {
+    let path = std::env::var_os("SHOTBEAM_PUBLISHED_CAPTURE").expect("published app PNG path");
+    let display = CGMainDisplayID();
+    let (width, height) = (CGDisplayPixelsWide(display), CGDisplayPixelsHigh(display));
+    verify_fixture(std::fs::read(path).unwrap(), width, height);
+    summary(&format!(
+        "**Published DMG capture verified.** Shotbeam saved a `{width}×{height}` RGB sRGB PNG that matched all four on-screen fixture samples."
+    ));
+}
+
+fn verify_fixture(png: Vec<u8>, width: usize, height: usize) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
         .read_info()
         .unwrap();
     assert!(reader.info().srgb.is_some());
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
     let image = reader.next_frame(&mut pixels).unwrap();
-    assert_eq!((image.width, image.height), (frame.width, frame.height));
+    assert_eq!(
+        (image.width as usize, image.height as usize),
+        (width, height)
+    );
     assert_eq!(
         (image.color_type, image.bit_depth),
         (png::ColorType::Rgb, png::BitDepth::Eight)
@@ -113,7 +135,4 @@ fn captures_visible_primary_display_with_normal_permissions() {
                 .all(|(actual, expected)| actual.abs_diff(expected) <= 18)
         );
     }
-    summary(&format!(
-        "**Real capture verified.** CoreGraphics preflight: `{before}` → `{after}`. ScreenCaptureKit returned a `{width}×{height}` RGB sRGB PNG and matched all four on-screen fixture samples."
-    ));
 }

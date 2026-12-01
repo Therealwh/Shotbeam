@@ -22,6 +22,22 @@ final class ColorFixture: NSView {
     }
 }
 
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "shortcut" {
+    guard CGPreflightPostEventAccess() else {
+        print("macOS did not grant event posting to the shortcut helper")
+        exit(2)
+    }
+    let source = CGEventSource(stateID: .hidSystemState)
+    for pressed in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: 1, keyDown: pressed) else {
+            exit(1)
+        }
+        event.flags = [.maskCommand, .maskShift]
+        event.post(tap: .cghidEventTap)
+    }
+    exit(0)
+}
+
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 let display = CGMainDisplayID()
