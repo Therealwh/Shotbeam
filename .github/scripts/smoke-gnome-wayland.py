@@ -7,19 +7,20 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi, GLib
+from gi.repository import Atspi, Gio, GLib
 
 CONTROL = "Capture via Wayland ScreenCast"
 CHOOSER = "Share Screen"
 INDICATOR = "Stop Screen Sharing"
 FIXTURE = "Shotbeam Wayland fixture"
-SIZE = (256, 160)
+SIZE = (1280, 900)
 COLORS = [(255, 255, 0), (0, 255, 255), (255, 0, 255), (0, 0, 0)]
 
 
@@ -28,10 +29,10 @@ def fixture():
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
-    width, height = SIZE
     shift = 0
 
-    def draw(_widget, cr):
+    def draw(widget, cr):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
         split = height // 2 + shift
         for (x, y, h), rgb in zip(
             [(0, 0, split), (width // 2, 0, split),
@@ -48,12 +49,13 @@ def fixture():
         area.queue_draw()
         return GLib.SOURCE_CONTINUE
 
-    window = Gtk.Window(title=FIXTURE, decorated=False, resizable=False)
+    window = Gtk.Window(title=FIXTURE, decorated=False)
     area = Gtk.DrawingArea()
-    area.set_size_request(width, height)
+    area.set_size_request(256, 160)
     area.connect("draw", draw)
     window.add(area)
     window.connect("destroy", Gtk.main_quit)
+    window.maximize()
     window.show_all()
     GLib.timeout_add(500, repaint)
     Gtk.main()
@@ -120,31 +122,49 @@ def activate(node):
         raise RuntimeError(f"Could not activate {node.get_name()!r} through AT-SPI")
 
 
-def chooser_action(dialog, label):
-    matches = []
-    for node in descendants(dialog):
-        if node.get_name() != label or not has_state(node, Atspi.StateType.SHOWING):
-            continue
-        # AdwActionRow and the tab may expose the exact text on a child label.
-        while node is not None and node != dialog:
-            action = node.get_action_iface()
-            if action is not None and action.get_n_actions() == 1:
-                if node not in matches:
-                    matches.append(node)
-                break
-            node = node.get_parent()
-    if len(matches) > 1:
-        raise RuntimeError(f"Ambiguous native chooser control for {label!r}")
-    return matches[0] if matches else None
+def virtual_monitor(shell_pid):
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    owner_pid, = bus.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "GetConnectionUnixProcessID", GLib.Variant("(s)", ("org.gnome.Mutter.DisplayConfig",)),
+        None, Gio.DBusCallFlags.NONE, 2000, None,
+    ).unpack()
+    if owner_pid != shell_pid:
+        raise RuntimeError("The display inventory is not owned by the launched GNOME Shell")
+    _, monitors, logical, _ = bus.call_sync(
+        "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+        "org.gnome.Mutter.DisplayConfig", "GetCurrentState", None, None,
+        Gio.DBusCallFlags.NONE, 2000, None,
+    ).unpack()
+    if len(monitors) != 1 or len(logical) != 1:
+        raise RuntimeError("Expected exactly one private virtual monitor")
+    identity, modes, properties = monitors[0]
+    connector, vendor, product, serial = identity
+    current = [(mode[1], mode[2]) for mode in modes if mode[-1].get("is-current")]
+    if (vendor, product, serial) != ("MetaVendor", "MetaVirtualMonitor", "0x00") or current != [SIZE]:
+        raise RuntimeError(f"Unexpected monitor identity or mode: {identity!r}, {current!r}")
+    label = properties.get("display-name", connector)
+    return connector, label
+
+
+def selected_monitor(dialog, label):
+    toggles = [node for node in descendants(dialog) if node.get_role() == Atspi.Role.TOGGLE_BUTTON
+               and has_state(node, Atspi.StateType.SHOWING)]
+    monitors = [node for node in toggles if node.get_name() == label]
+    if len(monitors) > 1:
+        raise RuntimeError(f"Ambiguous native monitor control for {label!r}")
+    if monitors and has_state(monitors[0], Atspi.StateType.PRESSED):
+        return monitors[0]
+    return None
 
 
 def report_chooser(dialog, logs):
     with (logs / "chooser-atspi.log").open("w", encoding="utf-8") as report:
         for node in descendants(dialog):
             action = node.get_action_iface()
-            actions = [action.get_action_name(i) for i in range(action.get_n_actions())] if action else []
             states = [state.value_nick for state in node.get_state_set().get_states()]
-            print(node.get_role_name(), repr(node.get_name()), states, actions, file=report)
+            print(node.get_role_name(), repr(node.get_name()), states,
+                  action.get_n_actions() if action else 0, file=report)
 
 
 def indicator_state(shell_pid):
@@ -195,7 +215,7 @@ def verify_png(profile, logs):
     print(f"Saved PNG verified: {width}×{height}, RGB/sRGB and all four fixture pixels {pixels}", flush=True)
 
 
-def drive(app_pid, portal_pid, shell_pid, fixture_pid, logs):
+def drive(app_pid, portal_pid, shell_pid, logs):
     if Atspi.init() != 0:
         raise RuntimeError("Could not connect to the private accessibility bus")
     Atspi.set_timeout(800, 1500)
@@ -205,8 +225,30 @@ def drive(app_pid, portal_pid, shell_pid, fixture_pid, logs):
     capture = lambda: button(app(), CONTROL)
     observed_indicator = lambda: indicator_state(shell_pid)
 
+    connector, label = virtual_monitor(shell_pid)
+    print(f"Verified single virtual output {connector!r} named {label!r} at {SIZE}", flush=True)
     control = wait_for("enabled Shotbeam ScreenCast control", capture, 30)
-    wait_for("visible GTK fixture from its launched PID", lambda: window(fixture_pid, FIXTURE))
+    with (logs / "fixture.log").open("w", encoding="utf-8") as fixture_log:
+        process = subprocess.Popen([sys.executable, "-I", __file__, "fixture"],
+                                   stdout=fixture_log, stderr=subprocess.STDOUT)
+        try:
+            check_capture(control, capture, chooser, observed_indicator, profile, logs,
+                          shell_pid, portal_pid, process.pid, connector, label)
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+
+def check_capture(control, capture, chooser, observed_indicator, profile, logs,
+                  shell_pid, portal_pid, fixture_pid, connector, label):
+    def fixture_ready():
+        node = window(fixture_pid, FIXTURE)
+        if node is not None:
+            bounds = node.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+            return bounds.width == SIZE[0] and bounds.height >= SIZE[1] - 64
+        return False
+
+    wait_for("maximized synthetic GTK fixture from its launched PID", fixture_ready)
     wait_for("GNOME Shell application on AT-SPI", lambda: application(shell_pid))
     before = observed_indicator()
     print(f"Before capture, Shell PID {shell_pid}, {INDICATOR}: {before}", flush=True)
@@ -218,30 +260,27 @@ def drive(app_pid, portal_pid, shell_pid, fixture_pid, logs):
     activate(control)
     dialog = wait_for("native Share Screen dialog from the launched GNOME portal PID", chooser)
     try:
-        tab = wait_for("exact Window tab", lambda: chooser_action(chooser(), "Window"))
-        activate(tab)
-        wait_for("disabled Share on the Window page", lambda: button(chooser(), "Share", False))
-        source = wait_for("exact synthetic fixture row", lambda: chooser_action(chooser(), FIXTURE))
-        activate(source)
-
         def share_if_verified():
             native_dialog = chooser()
-            row = chooser_action(native_dialog, FIXTURE)
-            if row is None or not has_state(row, Atspi.StateType.SELECTED):
+            if selected_monitor(native_dialog, label) is None:
                 return None
             share = button(native_dialog, "Share")
             if share is not None and has_state(share, Atspi.StateType.SHOWING):
                 return share
             return None
 
-        share = wait_for("selected synthetic fixture and enabled, showing Share", share_if_verified)
-        if window(fixture_pid, FIXTURE) is None or observed_indicator() == "SHOWING":
+        share = wait_for("pressed virtual monitor toggle and visible enabled Share", share_if_verified)
+        if (virtual_monitor(shell_pid) != (connector, label) or window(fixture_pid, FIXTURE) is None
+                or observed_indicator() == "SHOWING"):
             raise RuntimeError("Synthetic source or pre-consent indicator changed")
-        print(f"Verified exact selected {FIXTURE!r} (PID {fixture_pid}) in native chooser (PID {portal_pid}); "
-              "activating Share", flush=True)
+        print(f"Verified selected virtual output {connector!r} ({label!r}) in native chooser PID {portal_pid}. "
+              f"The synthetic GTK fixture is PID {fixture_pid}. Activating Share.", flush=True)
         activate(share)
     except Exception:
-        report_chooser(chooser() or dialog, logs)
+        try:
+            report_chooser(chooser() or dialog, logs)
+        except GLib.Error as error:
+            print(f"Could not log the chooser tree: {error}", flush=True)
         raise
 
     try:
@@ -268,4 +307,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["fixture"]:
         fixture()
     else:
-        drive(*(int(arg) for arg in sys.argv[1:5]), Path(sys.argv[5]))
+        drive(*(int(arg) for arg in sys.argv[1:4]), Path(sys.argv[4]))

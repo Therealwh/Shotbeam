@@ -38,7 +38,7 @@ jobs:
         run: |
           npm ci
           npm run tauri -- build --debug --no-bundle -- --locked
-      - name: Share the synthetic GTK window and observe GNOME Shell
+      - name: Share the private synthetic monitor and observe GNOME Shell
         timeout-minutes: 4
         run: |
           timeout -k 10 200 dbus-run-session -- bash .github/scripts/smoke-gnome-wayland.sh \
